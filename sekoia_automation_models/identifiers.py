@@ -250,7 +250,7 @@ def _clean(value: object) -> str | None:
         value = value[0]
     if not isinstance(value, str) or len(value) > _MAX_RAW_LENGTH:
         return None
-    text = unicodedata.normalize("NFKC", value.replace("\x00", ""))
+    text = unicodedata.normalize("NFKC", value)
     categories = {unicodedata.category(character) for character in text}
     if categories & _REFUSED_CATEGORIES:
         return None
@@ -295,7 +295,7 @@ def _is_dns_name(name: str) -> bool:
     except UnicodeError:
         return False
     return (
-        len(name) <= _MAX_FQDN_LENGTH
+        len(encoded) <= _MAX_FQDN_LENGTH
         and bool(_FQDN.fullmatch(encoded))
         and not name.rpartition(".")[2].isdigit()
     )
@@ -316,6 +316,21 @@ def _qualified(hostname: str, domain: object) -> str | None:
     return fqdn if _is_fqdn(fqdn) else None
 
 
+def _previous_forms(
+    hostname: str, fqdn: str | None, names: tuple[str, ...]
+) -> list[Identifier]:
+    """The forms a name had before these rules: the `xn--` FQDN, then the hostnames."""
+    found = []
+    if fqdn and (encoded := fqdn.encode("idna").decode()) != fqdn:
+        found.append(Identifier("fqdn", encoded, legacy=True))
+    found.extend(
+        Identifier("hostname", name, legacy=True)
+        for name in dict.fromkeys(names)
+        if name != hostname
+    )
+    return found
+
+
 def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
     """
     Return the identifiers of a machine from its name, and from its domain when the
@@ -327,7 +342,9 @@ def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
     is a DNS domain (`CORP` is not). A one-label pseudo domain such as `.local` gives
     no FQDN.
 
-    The name is returned as DNS compares it (`Straße-PC` gives `strasse-pc`).
+    The name is returned as DNS compares it: `Straße-PC` gives `strasse-pc`, then
+    `straße-pc` as the legacy hostname. A FQDN that is not in ASCII also gives its
+    `xn--` form as the legacy FQDN.
 
     Returns an empty list for a placeholder such as `unknown`, a loopback name, an IP
     address, a name over 255 bytes, a name with an empty label or without a letter in
@@ -350,14 +367,18 @@ def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
     hostname, _, rest = value.partition(".")
     if not _is_short_hostname(hostname):
         return []
-    if not rest:
+    previous = cleaned.replace("\u3002", ".")
+    names: tuple[str, ...]
+    if rest:
+        fqdn = value if _is_fqdn(value) else None
+        names = (value, previous.partition(".")[0], previous)
+    else:
         fqdn = _qualified(hostname, domain)
-        found = [Identifier("fqdn", fqdn)] if fqdn else []
-        return [*found, Identifier("hostname", hostname)]
+        names = (previous,)
     return [
-        *([Identifier("fqdn", value)] if _is_fqdn(value) else []),
+        *([Identifier("fqdn", fqdn)] if fqdn else []),
         Identifier("hostname", hostname),
-        Identifier("hostname", value, legacy=True),
+        *_previous_forms(hostname, fqdn, names),
     ]
 
 
@@ -367,8 +388,9 @@ def email_identifiers(value: object) -> list[Identifier]:
     (`support@…`).
 
     Returns an empty list for anything that is not a mailbox and a DNS domain around
-    one `@`, a machine account (`name$@domain`), a cloud service account, a mailbox
-    holding one of `\\ : / < > ( ) [ ] , ; "`, or an address over 254 characters.
+    one `@`, a machine account (`name$@domain`), a service agent of Google Cloud (a
+    service account of the customer is kept), a mailbox holding one of
+    `\\ : / < > ( ) [ ] , ; "`, or an address over 254 characters.
     """
     email = _clean(value)
     if email is None or len(email) > _MAX_EMAIL_LENGTH or not _EMAIL.fullmatch(email):
@@ -412,6 +434,7 @@ def account_identifiers(name: object) -> list[Identifier]:
         or _EPHEMERAL_ACCOUNT.fullmatch(login)
         or _CLOUD_SERVICE_ACCOUNT.fullmatch(login)
         or _TIME_OR_IP.search(login)
+        or _is_ip_address(login)
     ):
         return []
     username = Identifier("username", login)

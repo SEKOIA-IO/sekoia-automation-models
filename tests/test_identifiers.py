@@ -58,6 +58,10 @@ def test_anything_else_is_no_sid(value):
         (" John.Doe@Corp.Example ", I("email", "john.doe@corp.example")),
         ("support@corp.example", I("email", "support@corp.example", generic=True)),
         ("No-Reply@corp.example", I("email", "no-reply@corp.example", generic=True)),
+        (
+            "collector@my-project.iam.gserviceaccount.com",
+            I("email", "collector@my-project.iam.gserviceaccount.com"),
+        ),
     ],
 )
 def test_an_email_is_kept_in_lower_case_and_a_shared_mailbox_is_generic(
@@ -80,6 +84,7 @@ def test_an_email_is_kept_in_lower_case_and_a_shared_mailbox_is_generic(
         "service-123@gcp-sa-logging.iam.gserviceaccount.com",
         "x@system.gserviceaccount.com",
         "a" * 250 + "@corp.example",
+        "jdoe@" + "é." * 40 + "fr",
     ],
 )
 def test_a_value_that_is_no_person_mailbox_is_no_email(value):
@@ -232,6 +237,8 @@ def test_a_login_gives_a_username_or_an_email(name, expected):
         "urn:forms:anonymous#abc",
         "login at 12:30:45",
         "user 10.0.0.1",
+        "fe80::1",
+        "2001:db8::1",
         "service-123@gcp-sa-logging.iam.gserviceaccount.com",
         "CORP\\",
         "\\",
@@ -319,6 +326,9 @@ def test_the_fields_of_an_account_identifier_cover_every_user_field_group():
         "srv\ud800",
         "a\ud800@corp.example",
         "jdoe\x07",
+        "srv\x0001",
+        "jd\x00oe",
+        "srv-01\x00",
         "jean\tdupont",
         "jean\ndupont",
         "srv$@a\nb",
@@ -340,7 +350,29 @@ def test_a_value_holding_a_control_character_or_a_lone_surrogate_gives_nothing(v
         ("\uff33\uff32\uff36-01", [I("hostname", "srv-01")]),
         ("\u017frv", [I("hostname", "srv")]),
         ("\u212a9", [I("hostname", "k9")]),
-        ("Straße-PC", [I("hostname", "strasse-pc")]),
+        (
+            "Straße-PC",
+            [I("hostname", "strasse-pc"), I("hostname", "straße-pc", legacy=True)],
+        ),
+        (
+            "Straße-PC.corp.fr",
+            [
+                I("fqdn", "strasse-pc.corp.fr"),
+                I("hostname", "strasse-pc"),
+                I("hostname", "strasse-pc.corp.fr", legacy=True),
+                I("hostname", "straße-pc", legacy=True),
+                I("hostname", "straße-pc.corp.fr", legacy=True),
+            ],
+        ),
+        (
+            "café.corp.example.fr",
+            [
+                I("fqdn", "café.corp.example.fr"),
+                I("hostname", "café"),
+                I("fqdn", "xn--caf-dma.corp.example.fr", legacy=True),
+                I("hostname", "café.corp.example.fr", legacy=True),
+            ],
+        ),
         (
             "srv.corp\u3002fr",
             [
@@ -447,3 +479,15 @@ def test_the_longest_accepted_input_is_answered(value):
         sid_identifiers,
     ):
         assert isinstance(function(value), list)
+
+
+def test_a_short_name_with_a_domain_gives_the_previous_form_of_its_fqdn():
+    assert host_identifiers("café", "corp.example.fr") == [
+        I("fqdn", "café.corp.example.fr"),
+        I("hostname", "café"),
+        I("fqdn", "xn--caf-dma.corp.example.fr", legacy=True),
+    ]
+
+
+def test_a_name_over_the_dns_length_once_encoded_gives_no_fqdn():
+    assert host_identifiers("srv", "é." * 40 + "fr") == [I("hostname", "srv")]
