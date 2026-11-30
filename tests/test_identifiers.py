@@ -62,6 +62,9 @@ def test_anything_else_is_no_sid(value):
             "collector@my-project.iam.gserviceaccount.com",
             I("email", "collector@my-project.iam.gserviceaccount.com"),
         ),
+        ("j..doe@corp.example", I("email", "j..doe@corp.example")),
+        ("jdoe.@corp.example", I("email", "jdoe.@corp.example")),
+        ("jdoe@corp\u3002example.fr", I("email", "jdoe@corp.example.fr")),
     ],
 )
 def test_an_email_is_kept_in_lower_case_and_a_shared_mailbox_is_generic(
@@ -85,6 +88,7 @@ def test_an_email_is_kept_in_lower_case_and_a_shared_mailbox_is_generic(
         "x@system.gserviceaccount.com",
         "a" * 250 + "@corp.example",
         "jdoe@" + "é." * 40 + "fr",
+        "service-123@gcp-sa-logging.iam\u3002gserviceaccount.com",
     ],
 )
 def test_a_value_that_is_no_person_mailbox_is_no_email(value):
@@ -239,6 +243,7 @@ def test_a_login_gives_a_username_or_an_email(name, expected):
         "user 10.0.0.1",
         "fe80::1",
         "2001:db8::1",
+        "service-123@gcp-sa-logging.iam\u3002gserviceaccount.com",
         "service-123@gcp-sa-logging.iam.gserviceaccount.com",
         "CORP\\",
         "\\",
@@ -491,3 +496,15 @@ def test_a_short_name_with_a_domain_gives_the_previous_form_of_its_fqdn():
 
 def test_a_name_over_the_dns_length_once_encoded_gives_no_fqdn():
     assert host_identifiers("srv", "é." * 40 + "fr") == [I("hostname", "srv")]
+
+
+def test_a_name_whose_written_form_is_over_255_bytes_gives_nothing():
+    name = "srv." + ".".join(["é" * 50] * 3) + ".fr"
+    assert host_identifiers(name) == []
+    assert host_identifiers(name.encode("idna").decode()) == []
+
+
+def test_a_long_email_gives_the_same_identifier_as_a_login_and_as_an_email():
+    email = "jdoe@" + ".".join(["北" * 40] * 3) + ".fr"
+    assert len(email.encode()) > 255
+    assert account_identifiers(email) == email_identifiers(email) == [I("email", email)]

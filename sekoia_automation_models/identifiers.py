@@ -141,6 +141,7 @@ _MAX_FQDN_LENGTH = 253
 _MAX_EMAIL_LENGTH = 254
 
 _REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Co", "Cn"})
+_IDEOGRAPHIC_STOP = "\u3002"
 _MAILBOX_FORBIDDEN = frozenset('\\:/<>()[],;"')
 
 _EMAIL = re.compile(r"[^@\s]+(?<!\$)@[^@\s]+\.\w[\w-]+")
@@ -269,7 +270,7 @@ def _is_ip_address(value: str) -> bool:
 
 def _dns_form(name: str) -> str | None:
     """The name as its labels are compared in DNS, or None when a label is not valid."""
-    name = name.replace("\u3002", ".")
+    name = name.replace(_IDEOGRAPHIC_STOP, ".")
     if "" in name.split("."):
         return None
     try:
@@ -344,11 +345,13 @@ def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
 
     The name is returned as DNS compares it: `Straße-PC` gives `strasse-pc`, then
     `straße-pc` as the legacy hostname. A FQDN that is not in ASCII also gives its
-    `xn--` form as the legacy FQDN.
+    `xn--` form as the legacy FQDN. Another spelling of the same name, such as
+    full-width letters, has no legacy form.
 
     Returns an empty list for a placeholder such as `unknown`, a loopback name, an IP
-    address, a name over 255 bytes, a name with an empty label or without a letter in
-    its first label, or a name holding anything but letters, digits, `-`, `_` and `.`.
+    address, a name over 255 bytes as given or as returned, a name with an empty label
+    or without a letter in its first label, or a name holding anything but letters,
+    digits, `-`, `_` and `.`.
     """
     cleaned = _clean(name)
     if cleaned is None:
@@ -362,12 +365,12 @@ def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
     ):
         return []
     value = _dns_form(cleaned)
-    if value is None:
+    if value is None or len(value.encode()) > _MAX_NAME_BYTES:
         return []
     hostname, _, rest = value.partition(".")
     if not _is_short_hostname(hostname):
         return []
-    previous = cleaned.replace("\u3002", ".")
+    previous = cleaned.replace(_IDEOGRAPHIC_STOP, ".")
     names: tuple[str, ...]
     if rest:
         fqdn = value if _is_fqdn(value) else None
@@ -382,6 +385,11 @@ def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
     ]
 
 
+def _ascii_dots_in_domain(address: str) -> str:
+    mailbox, at, domain = address.partition("@")
+    return f"{mailbox}{at}{domain.replace(_IDEOGRAPHIC_STOP, '.')}"
+
+
 def email_identifiers(value: object) -> list[Identifier]:
     """
     Return the email of a person or of a shared mailbox, generic for a shared one
@@ -392,8 +400,11 @@ def email_identifiers(value: object) -> list[Identifier]:
     service account of the customer is kept), a mailbox holding one of
     `\\ : / < > ( ) [ ] , ; "`, or an address over 254 characters.
     """
-    email = _clean(value)
-    if email is None or len(email) > _MAX_EMAIL_LENGTH or not _EMAIL.fullmatch(email):
+    cleaned = _clean(value)
+    if cleaned is None:
+        return []
+    email = _ascii_dots_in_domain(cleaned)
+    if len(email) > _MAX_EMAIL_LENGTH or not _EMAIL.fullmatch(email):
         return []
     mailbox, _, domain = email.partition("@")
     if (
@@ -419,20 +430,24 @@ def account_identifiers(name: object) -> list[Identifier]:
     built-in account such as `administrator`, a temporary account such as `sshd_1234`,
     a SID, a value without a letter, over 255 bytes, or holding a time or an IP
     address.
+
+    A login ending with `$` is the account of a machine or of a managed service, not
+    of a person: it gives no account, and the machine is described by its own fields.
     """
     value = _clean(name)
-    if value is None or len(value.encode()) > _MAX_NAME_BYTES:
+    if value is None:
         return []
     login = value.rpartition("\\")[2].strip()
     if emails := email_identifiers(login):
         return emails
     if (
-        login in PLACEHOLDERS
+        len(value.encode()) > _MAX_NAME_BYTES
+        or login in PLACEHOLDERS
         or login in SHARED_USERNAMES
         or not any(character.isalpha() for character in login)
         or _MACHINE_ACCOUNT.search(login)
         or _EPHEMERAL_ACCOUNT.fullmatch(login)
-        or _CLOUD_SERVICE_ACCOUNT.fullmatch(login)
+        or _CLOUD_SERVICE_ACCOUNT.fullmatch(_ascii_dots_in_domain(login))
         or _TIME_OR_IP.search(login)
         or _is_ip_address(login)
     ):
