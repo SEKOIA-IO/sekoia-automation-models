@@ -310,11 +310,13 @@ def _qualified(hostname: str, domain: object) -> str | None:
     cleaned = _clean(domain)
     if cleaned is None:
         return None
-    suffix = _dns_form(cleaned.removesuffix("."))
+    suffix = _dns_form(cleaned.replace(_IDEOGRAPHIC_STOP, ".").removesuffix("."))
     if suffix is None or "." not in suffix:
         return None
     fqdn = f"{hostname}.{suffix}"
-    return fqdn if _is_fqdn(fqdn) else None
+    if not _is_fqdn(fqdn) or len(fqdn.encode()) > _MAX_NAME_BYTES:
+        return None
+    return fqdn
 
 
 def _previous_forms(
@@ -356,7 +358,7 @@ def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
     cleaned = _clean(name)
     if cleaned is None:
         return []
-    cleaned = cleaned.removesuffix(".")
+    cleaned = cleaned.replace(_IDEOGRAPHIC_STOP, ".").removesuffix(".")
     if (
         len(cleaned.encode()) > _MAX_NAME_BYTES
         or cleaned in PLACEHOLDERS
@@ -370,14 +372,13 @@ def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
     hostname, _, rest = value.partition(".")
     if not _is_short_hostname(hostname):
         return []
-    previous = cleaned.replace(_IDEOGRAPHIC_STOP, ".")
     names: tuple[str, ...]
     if rest:
         fqdn = value if _is_fqdn(value) else None
-        names = (value, previous.partition(".")[0], previous)
+        names = (value, cleaned.partition(".")[0], cleaned)
     else:
         fqdn = _qualified(hostname, domain)
-        names = (previous,)
+        names = (cleaned,)
     return [
         *([Identifier("fqdn", fqdn)] if fqdn else []),
         Identifier("hostname", hostname),

@@ -504,6 +504,29 @@ def test_a_name_whose_written_form_is_over_255_bytes_gives_nothing():
     assert host_identifiers(name.encode("idna").decode()) == []
 
 
+def test_a_fqdn_built_from_a_domain_is_refused_over_255_bytes():
+    domain = ".".join(["é" * 50] * 3) + ".fr"
+    assert host_identifiers("srv", domain) == [I("hostname", "srv")]
+
+
+@pytest.mark.parametrize(
+    ("name", "domain"),
+    [("srv.corp.fr\u3002", None), ("srv", "corp.fr\u3002"), ("srv\u3002", "corp.fr")],
+)
+def test_a_final_ideographic_stop_is_read_as_a_final_dot(name, domain):
+    assert host_identifiers(name, domain)[:2] == [
+        I("fqdn", "srv.corp.fr"),
+        I("hostname", "srv"),
+    ]
+
+
+def test_an_email_domain_is_kept_as_it_is_written():
+    assert email_identifiers("jdoe@straße.de") == [I("email", "jdoe@straße.de")]
+    assert email_identifiers("jdoe@xn--caf-dma.fr") == [
+        I("email", "jdoe@xn--caf-dma.fr")
+    ]
+
+
 def test_a_long_email_gives_the_same_identifier_as_a_login_and_as_an_email():
     email = "jdoe@" + ".".join(["北" * 40] * 3) + ".fr"
     assert len(email.encode()) > 255
