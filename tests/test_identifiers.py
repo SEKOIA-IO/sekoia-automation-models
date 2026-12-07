@@ -618,8 +618,15 @@ def test_another_account_ignores_the_domain_and_the_machine():
     ]
 
 
-def test_a_scoped_account_over_255_bytes_is_refused():
-    assert account_identifiers("root", host="a" * 250) == []
+def test_a_scoped_account_is_kept_up_to_255_bytes_and_refused_over():
+    labels = ".".join(["a" * 63] * 3)
+    longest = f"{labels}.{'a' * 58}"
+    assert len(f"{longest}\\root".encode()) == 255
+    assert account_identifiers("root", domain=longest) == [
+        Id("username", f"{longest}\\root")
+    ]
+    assert account_identifiers("root", domain=f"{longest}a") == []
+    assert account_identifiers("root", domain=f"{longest}a", host="srv-01") == []
 
 
 def test_a_shared_login_over_255_bytes_is_refused_whatever_its_machine():
