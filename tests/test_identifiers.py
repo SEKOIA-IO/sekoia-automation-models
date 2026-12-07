@@ -639,3 +639,27 @@ def test_the_shared_usernames_are_split_in_families_without_overlap():
     families = [BUILT_IN_ACCOUNTS, DAEMON_ACCOUNTS, SYSTEM_IDENTITIES]
     assert sum(len(family) for family in families) == len(frozenset().union(*families))
     assert frozenset().union(*families) < SHARED_USERNAMES
+
+
+@pytest.mark.parametrize("host", ["WORKGROUP", "workgroup.corp.example", "builtin"])
+def test_a_machine_named_as_a_pseudo_domain_is_no_scope(host):
+    assert account_identifiers("root", host=host) == []
+
+
+def test_a_scope_is_written_as_dns_compares_it():
+    assert account_identifiers("root", domain="Straße.de") == [
+        Id("username", "strasse.de\\root")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "context"),
+    [
+        ("CORP\\Administrator", {}),
+        ("root", {"host": "SRV-01.corp.example"}),
+        ("postgres", {"domain": "Straße.de"}),
+    ],
+)
+def test_a_scoped_username_read_again_gives_itself(name, context):
+    [identifier] = account_identifiers(name, **context)
+    assert account_identifiers(identifier.value) == [identifier]

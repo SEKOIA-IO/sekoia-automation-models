@@ -491,7 +491,9 @@ def _account_scope(prefix: str, domain: object, host: object) -> str | None:
         (
             identifier.value
             for identifier in host_identifiers(host)
-            if identifier.type == "hostname" and not identifier.legacy
+            if identifier.type == "hostname"
+            and not identifier.legacy
+            and identifier.value not in PSEUDO_SCOPES
         ),
         None,
     )
@@ -512,9 +514,10 @@ def account_identifiers(
     name is unique, written `scope\\name`. The scope is the prefix of the login, else
     `domain`, else the short name of `host`: `SRV-01\\root` and `root` on the host
     `srv-01` both give `srv-01\\root`. A pseudo domain such as `NT AUTHORITY`,
-    `BUILTIN` or `WORKGROUP` is no scope. A domain is kept as it is written: `CORP`
-    and `corp.example` give two usernames. `domain` and `host` are not used for any
-    other account.
+    `BUILTIN` or `WORKGROUP` is no scope, as a domain or as the name of a machine. A
+    scope is written as DNS compares it, like the name of a machine, and a domain is
+    not resolved: `CORP` and `corp.example` give two usernames. `domain` and `host`
+    are not used for any other account.
 
     Returns an empty list for a placeholder, a machine account (`NAME$`), a shared
     account without a scope, an identity of the system such as `SYSTEM` or
