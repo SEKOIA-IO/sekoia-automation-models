@@ -580,6 +580,8 @@ def test_a_shared_account_takes_the_short_name_of_its_machine_without_a_domain(h
         "WORKGROUP\\guest",
         ".\\Administrator",
         "unknown\\root",
+        "work\u034fgroup\\root",
+        "local\u034fhost\\root",
         "10.0.0.1\\root",
     ],
 )

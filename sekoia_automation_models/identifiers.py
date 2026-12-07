@@ -477,7 +477,7 @@ def email_identifiers(value: object) -> list[Identifier]:
 
 def _account_scope(prefix: str, domain: object, host: object) -> str | None:
     for candidate in (prefix, _normalized(domain)):
-        scope = _without_root_dot(candidate.strip()) if candidate else ""
+        scope = _dns_form(_without_root_dot(candidate.strip())) if candidate else None
         if (
             scope
             and scope not in PSEUDO_SCOPES
@@ -485,9 +485,8 @@ def _account_scope(prefix: str, domain: object, host: object) -> str | None:
             and scope not in LOOPBACK_HOSTNAMES
             and not _is_ip_address(scope)
             and any(character.isalpha() for character in scope)
-            and (name := _dns_form(scope))
         ):
-            return name
+            return scope
     return next(
         (
             identifier.value
