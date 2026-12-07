@@ -622,6 +622,10 @@ def test_a_scoped_account_over_255_bytes_is_refused():
     assert account_identifiers("root", host="a" * 250) == []
 
 
+def test_a_shared_login_over_255_bytes_is_refused_whatever_its_machine():
+    assert account_identifiers("a" * 300 + "\\root", host="srv-01") == []
+
+
 @pytest.mark.parametrize("name", sorted(BUILT_IN_ACCOUNTS | DAEMON_ACCOUNTS))
 def test_a_built_in_or_daemon_account_is_a_system_account(name):
     assert account_type(name) is UserTypeId.SYSTEM

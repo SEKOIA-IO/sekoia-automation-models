@@ -534,6 +534,8 @@ def account_identifiers(
     login = login.strip()
     if emails := email_identifiers(login):
         return emails
+    if len(value.encode()) > _MAX_NAME_BYTES:
+        return []
     if login in _SCOPED_USERNAMES:
         scope = _account_scope(prefix, domain, host)
         scoped = f"{scope}\\{login}"
@@ -541,8 +543,7 @@ def account_identifiers(
             return []
         return [Identifier("username", scoped)]
     if (
-        len(value.encode()) > _MAX_NAME_BYTES
-        or login in PLACEHOLDERS
+        login in PLACEHOLDERS
         or login in SYSTEM_IDENTITIES
         or not any(character.isalpha() for character in login)
         or _MACHINE_ACCOUNT.search(login)
