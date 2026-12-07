@@ -674,3 +674,51 @@ def test_a_scope_is_written_as_dns_compares_it():
 def test_a_scoped_username_read_again_gives_itself(name, context):
     [identifier] = account_identifiers(name, **context)
     assert account_identifiers(identifier.value) == [identifier]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".\\Administrator",
+        "BUILTIN\\Administrator",
+        "NT SERVICE\\MSSQLSERVER",
+        "WORKGROUP\\guest",
+        "localhost\\root",
+    ],
+)
+def test_a_login_that_says_it_is_local_takes_its_machine_whatever_the_domain(name):
+    login = name.rpartition("\\")[2].lower()
+    assert account_identifiers(name, domain="CORP", host="srv-01") == [
+        Id("username", f"srv-01\\{login}")
+    ]
+    assert account_identifiers(name, domain="CORP") == []
+
+
+@pytest.mark.parametrize(
+    ("name", "context"),
+    [
+        ("administrator", {"domain": "SRV-01", "host": "srv-01.corp.example"}),
+        ("SRV-01.corp.example\\Administrator", {"host": "srv-01.corp.example"}),
+        ("SRV-01\\Administrator", {"domain": "CORP", "host": "srv-01.corp.example"}),
+    ],
+)
+def test_a_scope_that_names_the_machine_is_written_as_its_short_name(name, context):
+    assert account_identifiers(name, **context) == [
+        Id("username", "srv-01\\administrator")
+    ]
+
+
+def test_a_netbios_name_cut_to_15_characters_is_the_machine():
+    assert account_identifiers(
+        "Administrator", domain="WORKSTATION-FIN", host="workstation-finance-07"
+    ) == [Id("username", "workstation-finance-07\\administrator")]
+    assert account_identifiers(
+        "Administrator", domain="WORKSTATION-FIN", host="workstation-hr-01"
+    ) == [Id("username", "workstation-fin\\administrator")]
+
+
+def test_a_domain_account_keeps_its_domain_on_every_machine():
+    for host in ("srv-01", "srv-02"):
+        assert account_identifiers("krbtgt", domain="CORP", host=host) == [
+            Id("username", "corp\\krbtgt")
+        ]

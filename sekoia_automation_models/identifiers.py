@@ -3,7 +3,8 @@ Asset identifiers: one way to write a raw value as the identifier of a machine o
 account.
 
 Every function returns the identifiers of a value, strongest first, and an empty list
-when the value identifies nothing. It never raises, whatever the type of the value.
+when the value identifies nothing, except `account_type`, which tells the type of an
+account from its login. None raises, whatever the type of the value.
 Values are in lower case and in their Unicode compatibility form (NFKC), without
 invisible format characters; a value holding a control character is refused. An
 identifier marked `legacy` is the form the value had before these rules: it is only
@@ -178,6 +179,7 @@ _MAX_RAW_LENGTH = 2048
 _MAX_NAME_BYTES = 255
 _MAX_FQDN_LENGTH = 253
 _MAX_EMAIL_LENGTH = 254
+_NETBIOS_NAME_LENGTH = 15
 
 _REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Co", "Cn"})
 _IDEOGRAPHIC_STOP = "\u3002"
@@ -475,28 +477,45 @@ def email_identifiers(value: object) -> list[Identifier]:
     ]
 
 
+def _is_local_scope(scope: str) -> bool:
+    return scope == "." or scope in PSEUDO_SCOPES or scope in LOOPBACK_HOSTNAMES
+
+
+def _names_machine(scope: str, machine: str, names: frozenset[str]) -> bool:
+    netbios = len(scope) == _NETBIOS_NAME_LENGTH and machine.startswith(scope)
+    return scope in names or netbios
+
+
 def _account_scope(prefix: str, domain: object, host: object) -> str | None:
-    for candidate in (prefix, _normalized(domain)):
-        scope = _dns_form(_without_root_dot(candidate.strip())) if candidate else None
-        if (
-            scope
-            and scope not in PSEUDO_SCOPES
-            and scope not in PLACEHOLDERS
-            and scope not in LOOPBACK_HOSTNAMES
-            and not _is_ip_address(scope)
-            and any(character.isalpha() for character in scope)
-        ):
-            return scope
-    return next(
+    identifiers = host_identifiers(host)
+    names = frozenset(identifier.value for identifier in identifiers)
+    machine = next(
         (
             identifier.value
-            for identifier in host_identifiers(host)
+            for identifier in identifiers
             if identifier.type == "hostname"
             and not identifier.legacy
             and identifier.value not in PSEUDO_SCOPES
         ),
         None,
     )
+    for candidate in (prefix, _normalized(domain)):
+        written = candidate.strip() if candidate else ""
+        if not written:
+            continue
+        if _is_local_scope(written):
+            return machine
+        scope = _dns_form(_without_root_dot(written))
+        if not scope or scope in PLACEHOLDERS or _is_ip_address(scope):
+            continue
+        if _is_local_scope(scope):
+            return machine
+        if not any(character.isalpha() for character in scope):
+            continue
+        if machine and _names_machine(scope, machine, names):
+            return machine
+        return scope
+    return machine
 
 
 def account_identifiers(
@@ -512,12 +531,16 @@ def account_identifiers(
     A shared account, such as `administrator`, `postgres` or `test`, exists under the
     same name on every machine: it gives a username only with the place where that
     name is unique, written `scope\\name`. The scope is the prefix of the login, else
-    `domain`, else the short name of `host`: `SRV-01\\root` and `root` on the host
-    `srv-01` both give `srv-01\\root`. A pseudo domain such as `NT AUTHORITY`,
-    `BUILTIN` or `WORKGROUP` is no scope, as a domain or as the name of a machine. A
-    scope is written as DNS compares it, like the name of a machine, and a domain is
-    not resolved: `CORP` and `corp.example` give two usernames. `domain` and `host`
-    are not used for any other account.
+    `domain`, the domain of the account, else the short name of `host`, the machine
+    the account was seen on. A prefix or a domain that names this machine, by its
+    short name, its full name or its NetBIOS name of 15 characters, is written as its
+    short name: `SRV-01\\root`, `srv-01.corp.example\\root` and `root` on the host
+    `srv-01.corp.example` all give `srv-01\\root`. Without `host`, a full name in the
+    prefix is kept whole. A login that says it is local, with `.`, `localhost` or a
+    pseudo domain such as `NT AUTHORITY`, `BUILTIN` or `WORKGROUP`, takes the machine
+    and never `domain`. A scope is written as DNS compares it, and a domain is not
+    resolved: `CORP` and `corp.example` give two usernames. `domain` and `host` are
+    not used for any other account.
 
     Returns an empty list for a placeholder, a machine account (`NAME$`), a shared
     account without a scope, an identity of the system such as `SYSTEM` or
