@@ -1,16 +1,19 @@
+from typing import get_args
+
 import pytest
 
 from sekoia_automation_models.identifiers import (
     CATALOG,
     USER_FIELD_GROUPS,
     Identifier,
+    IdentifierName,
     account_identifiers,
     email_identifiers,
     host_identifiers,
     sid_identifiers,
 )
 
-I = Identifier  # noqa: E741
+Id = Identifier
 
 
 @pytest.mark.parametrize(
@@ -28,7 +31,7 @@ I = Identifier  # noqa: E741
     ],
 )
 def test_an_account_sid_is_kept_in_lower_case(value, expected):
-    assert sid_identifiers(value) == [I("sid", expected)]
+    assert sid_identifiers(value) == [Id("sid", expected)]
 
 
 @pytest.mark.parametrize(
@@ -55,16 +58,16 @@ def test_anything_else_is_no_sid(value):
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        (" John.Doe@Corp.Example ", I("email", "john.doe@corp.example")),
-        ("support@corp.example", I("email", "support@corp.example", generic=True)),
-        ("No-Reply@corp.example", I("email", "no-reply@corp.example", generic=True)),
+        (" John.Doe@Corp.Example ", Id("email", "john.doe@corp.example")),
+        ("support@corp.example", Id("email", "support@corp.example", generic=True)),
+        ("No-Reply@corp.example", Id("email", "no-reply@corp.example", generic=True)),
         (
             "collector@my-project.iam.gserviceaccount.com",
-            I("email", "collector@my-project.iam.gserviceaccount.com"),
+            Id("email", "collector@my-project.iam.gserviceaccount.com"),
         ),
-        ("j..doe@corp.example", I("email", "j..doe@corp.example")),
-        ("jdoe.@corp.example", I("email", "jdoe.@corp.example")),
-        ("jdoe@corp\u3002example.fr", I("email", "jdoe@corp.example.fr")),
+        ("j..doe@corp.example", Id("email", "j..doe@corp.example")),
+        ("jdoe.@corp.example", Id("email", "jdoe.@corp.example")),
+        ("jdoe@corp\u3002example.fr", Id("email", "jdoe@corp.example.fr")),
     ],
 )
 def test_an_email_is_kept_in_lower_case_and_a_shared_mailbox_is_generic(
@@ -98,58 +101,58 @@ def test_a_value_that_is_no_person_mailbox_is_no_email(value):
 @pytest.mark.parametrize(
     ("name", "domain", "expected"),
     [
-        ("SRV-01", None, [I("hostname", "srv-01")]),
-        (" srv-01. ", None, [I("hostname", "srv-01")]),
+        ("SRV-01", None, [Id("hostname", "srv-01")]),
+        (" srv-01. ", None, [Id("hostname", "srv-01")]),
         (
             "SRV-01.corp.fr",
             None,
             [
-                I("fqdn", "srv-01.corp.fr"),
-                I("hostname", "srv-01"),
-                I("hostname", "srv-01.corp.fr", legacy=True),
+                Id("fqdn", "srv-01.corp.fr"),
+                Id("hostname", "srv-01"),
+                Id("hostname", "srv-01.corp.fr", legacy=True),
             ],
         ),
         (
             "srv-01.corp.local",
             None,
             [
-                I("fqdn", "srv-01.corp.local"),
-                I("hostname", "srv-01"),
-                I("hostname", "srv-01.corp.local", legacy=True),
+                Id("fqdn", "srv-01.corp.local"),
+                Id("hostname", "srv-01"),
+                Id("hostname", "srv-01.corp.local", legacy=True),
             ],
         ),
         (
             "macbook-de-jean.local",
             None,
             [
-                I("hostname", "macbook-de-jean"),
-                I("hostname", "macbook-de-jean.local", legacy=True),
+                Id("hostname", "macbook-de-jean"),
+                Id("hostname", "macbook-de-jean.local", legacy=True),
             ],
         ),
         (
             "srv_01.corp.fr",
             None,
-            [I("hostname", "srv_01"), I("hostname", "srv_01.corp.fr", legacy=True)],
+            [Id("hostname", "srv_01"), Id("hostname", "srv_01.corp.fr", legacy=True)],
         ),
         (
             "srv-01",
             "Corp.Example.",
-            [I("fqdn", "srv-01.corp.example"), I("hostname", "srv-01")],
+            [Id("fqdn", "srv-01.corp.example"), Id("hostname", "srv-01")],
         ),
-        ("srv-01", "CORP", [I("hostname", "srv-01")]),
-        ("srv-01", "unknown", [I("hostname", "srv-01")]),
-        ("srv-01", 12, [I("hostname", "srv-01")]),
+        ("srv-01", "CORP", [Id("hostname", "srv-01")]),
+        ("srv-01", "unknown", [Id("hostname", "srv-01")]),
+        ("srv-01", 12, [Id("hostname", "srv-01")]),
         (
             "srv-01.corp.fr",
             "other.example",
             [
-                I("fqdn", "srv-01.corp.fr"),
-                I("hostname", "srv-01"),
-                I("hostname", "srv-01.corp.fr", legacy=True),
+                Id("fqdn", "srv-01.corp.fr"),
+                Id("hostname", "srv-01"),
+                Id("hostname", "srv-01.corp.fr", legacy=True),
             ],
         ),
-        ("MÜNCHEN-PC", None, [I("hostname", "münchen-pc")]),
-        (["srv-01"], None, [I("hostname", "srv-01")]),
+        ("MÜNCHEN-PC", None, [Id("hostname", "münchen-pc")]),
+        (["srv-01"], None, [Id("hostname", "srv-01")]),
     ],
 )
 def test_a_host_name_gives_its_short_name_and_its_full_name(name, domain, expected):
@@ -193,18 +196,18 @@ def test_a_value_that_names_no_machine_gives_nothing(name):
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("JDoe", [I("username", "jdoe")]),
-        (" jdoe ", [I("username", "jdoe")]),
+        ("JDoe", [Id("username", "jdoe")]),
+        (" jdoe ", [Id("username", "jdoe")]),
         (
             "CORP\\JDoe",
-            [I("username", "jdoe"), I("username", "corp\\jdoe", legacy=True)],
+            [Id("username", "jdoe"), Id("username", "corp\\jdoe", legacy=True)],
         ),
-        ("John.Doe@Corp.Example", [I("email", "john.doe@corp.example")]),
-        ("support@corp.example", [I("email", "support@corp.example", generic=True)]),
-        ("José", [I("username", "josé")]),
-        ("jean dupont", [I("username", "jean dupont")]),
-        ("jdoe@corp", [I("username", "jdoe@corp")]),
-        (["jdoe"], [I("username", "jdoe")]),
+        ("John.Doe@Corp.Example", [Id("email", "john.doe@corp.example")]),
+        ("support@corp.example", [Id("email", "support@corp.example", generic=True)]),
+        ("José", [Id("username", "josé")]),
+        ("jean dupont", [Id("username", "jean dupont")]),
+        ("jdoe@corp", [Id("username", "jdoe@corp")]),
+        (["jdoe"], [Id("username", "jdoe")]),
     ],
 )
 def test_a_login_gives_a_username_or_an_email(name, expected):
@@ -292,6 +295,7 @@ def test_a_normalized_value_comes_back_unchanged_and_without_a_previous_form(
 
 def test_the_catalogue_describes_the_five_types():
     assert set(CATALOG) == {"hostname", "fqdn", "username", "email", "sid"}
+    assert set(CATALOG) == set(get_args(IdentifierName))
     assert {name for name, kind in CATALOG.items() if kind.strong} == {
         "fqdn",
         "email",
@@ -350,45 +354,45 @@ def test_a_value_holding_a_control_character_or_a_lone_surrogate_gives_nothing(v
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("srv​01", [I("hostname", "srv01")]),
-        ("﻿SRV-01", [I("hostname", "srv-01")]),
-        ("\uff33\uff32\uff36-01", [I("hostname", "srv-01")]),
-        ("\u017frv", [I("hostname", "srv")]),
-        ("\u212a9", [I("hostname", "k9")]),
+        ("srv​01", [Id("hostname", "srv01")]),
+        ("﻿SRV-01", [Id("hostname", "srv-01")]),
+        ("\uff33\uff32\uff36-01", [Id("hostname", "srv-01")]),
+        ("\u017frv", [Id("hostname", "srv")]),
+        ("\u212a9", [Id("hostname", "k9")]),
         (
             "Straße-PC",
-            [I("hostname", "strasse-pc"), I("hostname", "straße-pc", legacy=True)],
+            [Id("hostname", "strasse-pc"), Id("hostname", "straße-pc", legacy=True)],
         ),
         (
             "Straße-PC.corp.fr",
             [
-                I("fqdn", "strasse-pc.corp.fr"),
-                I("hostname", "strasse-pc"),
-                I("hostname", "strasse-pc.corp.fr", legacy=True),
-                I("hostname", "straße-pc", legacy=True),
-                I("hostname", "straße-pc.corp.fr", legacy=True),
+                Id("fqdn", "strasse-pc.corp.fr"),
+                Id("hostname", "strasse-pc"),
+                Id("hostname", "strasse-pc.corp.fr", legacy=True),
+                Id("hostname", "straße-pc", legacy=True),
+                Id("hostname", "straße-pc.corp.fr", legacy=True),
             ],
         ),
         (
             "café.corp.example.fr",
             [
-                I("fqdn", "café.corp.example.fr"),
-                I("hostname", "café"),
-                I("fqdn", "xn--caf-dma.corp.example.fr", legacy=True),
-                I("hostname", "café.corp.example.fr", legacy=True),
+                Id("fqdn", "café.corp.example.fr"),
+                Id("hostname", "café"),
+                Id("fqdn", "xn--caf-dma.corp.example.fr", legacy=True),
+                Id("hostname", "café.corp.example.fr", legacy=True),
             ],
         ),
         (
             "srv.corp\u3002fr",
             [
-                I("fqdn", "srv.corp.fr"),
-                I("hostname", "srv"),
-                I("hostname", "srv.corp.fr", legacy=True),
+                Id("fqdn", "srv.corp.fr"),
+                Id("hostname", "srv"),
+                Id("hostname", "srv.corp.fr", legacy=True),
             ],
         ),
         (
             "srv.10.0.0.1",
-            [I("hostname", "srv"), I("hostname", "srv.10.0.0.1", legacy=True)],
+            [Id("hostname", "srv"), Id("hostname", "srv.10.0.0.1", legacy=True)],
         ),
     ],
 )
@@ -407,7 +411,7 @@ def test_a_host_name_without_a_letter_or_with_an_empty_label_gives_nothing(name)
     "domain", ["10.0.0.1", "local", ".corp.fr", "corp..fr", "corp.fr-"]
 )
 def test_a_domain_that_is_no_dns_domain_gives_no_fqdn(domain):
-    assert host_identifiers("srv", domain) == [I("hostname", "srv")]
+    assert host_identifiers("srv", domain) == [Id("hostname", "srv")]
 
 
 @pytest.mark.parametrize(
@@ -415,17 +419,17 @@ def test_a_domain_that_is_no_dns_domain_gives_no_fqdn(domain):
     [
         (
             "CORP\\ jdoe",
-            [I("username", "jdoe"), I("username", "corp\\ jdoe", legacy=True)],
+            [Id("username", "jdoe"), Id("username", "corp\\ jdoe", legacy=True)],
         ),
         (
             "a\\b\\jdoe",
-            [I("username", "jdoe"), I("username", "a\\b\\jdoe", legacy=True)],
+            [Id("username", "jdoe"), Id("username", "a\\b\\jdoe", legacy=True)],
         ),
-        ("CORP\\jdoe@corp.example", [I("email", "jdoe@corp.example")]),
-        ("jdoe@corp.local", [I("email", "jdoe@corp.local")]),
-        ("jdoe@corp.example.", [I("username", "jdoe@corp.example.")]),
-        ("ro​ot2", [I("username", "root2")]),
-        ("﻿jdoe", [I("username", "jdoe")]),
+        ("CORP\\jdoe@corp.example", [Id("email", "jdoe@corp.example")]),
+        ("jdoe@corp.local", [Id("email", "jdoe@corp.local")]),
+        ("jdoe@corp.example.", [Id("username", "jdoe@corp.example.")]),
+        ("ro​ot2", [Id("username", "root2")]),
+        ("﻿jdoe", [Id("username", "jdoe")]),
     ],
 )
 def test_a_login_is_read_after_its_domain_prefix_and_without_invisible_characters(
@@ -488,14 +492,14 @@ def test_the_longest_accepted_input_is_answered(value):
 
 def test_a_short_name_with_a_domain_gives_the_previous_form_of_its_fqdn():
     assert host_identifiers("café", "corp.example.fr") == [
-        I("fqdn", "café.corp.example.fr"),
-        I("hostname", "café"),
-        I("fqdn", "xn--caf-dma.corp.example.fr", legacy=True),
+        Id("fqdn", "café.corp.example.fr"),
+        Id("hostname", "café"),
+        Id("fqdn", "xn--caf-dma.corp.example.fr", legacy=True),
     ]
 
 
 def test_a_name_over_the_dns_length_once_encoded_gives_no_fqdn():
-    assert host_identifiers("srv", "é." * 40 + "fr") == [I("hostname", "srv")]
+    assert host_identifiers("srv", "é." * 40 + "fr") == [Id("hostname", "srv")]
 
 
 def test_a_name_whose_written_form_is_over_255_bytes_gives_nothing():
@@ -506,7 +510,7 @@ def test_a_name_whose_written_form_is_over_255_bytes_gives_nothing():
 
 def test_a_fqdn_built_from_a_domain_is_refused_over_255_bytes():
     domain = ".".join(["é" * 50] * 3) + ".fr"
-    assert host_identifiers("srv", domain) == [I("hostname", "srv")]
+    assert host_identifiers("srv", domain) == [Id("hostname", "srv")]
 
 
 @pytest.mark.parametrize(
@@ -515,19 +519,21 @@ def test_a_fqdn_built_from_a_domain_is_refused_over_255_bytes():
 )
 def test_a_final_ideographic_stop_is_read_as_a_final_dot(name, domain):
     assert host_identifiers(name, domain)[:2] == [
-        I("fqdn", "srv.corp.fr"),
-        I("hostname", "srv"),
+        Id("fqdn", "srv.corp.fr"),
+        Id("hostname", "srv"),
     ]
 
 
 def test_an_email_domain_is_kept_as_it_is_written():
-    assert email_identifiers("jdoe@straße.de") == [I("email", "jdoe@straße.de")]
+    assert email_identifiers("jdoe@straße.de") == [Id("email", "jdoe@straße.de")]
     assert email_identifiers("jdoe@xn--caf-dma.fr") == [
-        I("email", "jdoe@xn--caf-dma.fr")
+        Id("email", "jdoe@xn--caf-dma.fr")
     ]
 
 
 def test_a_long_email_gives_the_same_identifier_as_a_login_and_as_an_email():
     email = "jdoe@" + ".".join(["北" * 40] * 3) + ".fr"
     assert len(email.encode()) > 255
-    assert account_identifiers(email) == email_identifiers(email) == [I("email", email)]
+    assert (
+        account_identifiers(email) == email_identifiers(email) == [Id("email", email)]
+    )

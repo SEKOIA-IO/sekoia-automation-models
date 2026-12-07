@@ -159,6 +159,9 @@ _EPHEMERAL_ACCOUNT = re.compile(
 _TIME_OR_IP = re.compile(r"\d{2}:\d{2}:\d{2}|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}")
 
 
+IdentifierName = Literal["hostname", "fqdn", "username", "email", "sid"]
+
+
 @dataclass(frozen=True)
 class Identifier:
     """
@@ -169,7 +172,7 @@ class Identifier:
     form of a value.
     """
 
-    type: str
+    type: IdentifierName
     value: str
     generic: bool = False
     legacy: bool = False
@@ -183,7 +186,7 @@ class IdentifierType:
     and event (ECS) fields it is read from.
     """
 
-    name: str
+    name: IdentifierName
     asset_type: Literal["host", "account"]
     strong: bool
     creates_asset: bool
@@ -244,7 +247,13 @@ CATALOG: Mapping[str, IdentifierType] = MappingProxyType(
 )
 
 
-def _clean(value: object) -> str | None:
+def _normalized(value: object) -> str | None:
+    """
+    The text of a value in lower case and in its NFKC form, without surrounding spaces
+    or invisible format characters, or None when it is not one text: an empty value, a
+    list of several values, a value over 2,048 characters or one holding a control
+    character. A list of one value is read as that value.
+    """
     if isinstance(value, list | tuple):
         if len(value) != 1:
             return None
@@ -268,9 +277,17 @@ def _is_ip_address(value: str) -> bool:
     return True
 
 
+def _with_ascii_dots(name: str) -> str:
+    return name.replace(_IDEOGRAPHIC_STOP, ".")
+
+
+def _without_root_dot(name: str) -> str:
+    return _with_ascii_dots(name).removesuffix(".")
+
+
 def _dns_form(name: str) -> str | None:
     """The name as its labels are compared in DNS, or None when a label is not valid."""
-    name = name.replace(_IDEOGRAPHIC_STOP, ".")
+    name = _with_ascii_dots(name)
     if "" in name.split("."):
         return None
     try:
@@ -307,10 +324,10 @@ def _is_fqdn(name: str) -> bool:
 
 
 def _qualified(hostname: str, domain: object) -> str | None:
-    cleaned = _clean(domain)
+    cleaned = _normalized(domain)
     if cleaned is None:
         return None
-    suffix = _dns_form(cleaned.replace(_IDEOGRAPHIC_STOP, ".").removesuffix("."))
+    suffix = _dns_form(_without_root_dot(cleaned))
     if suffix is None or "." not in suffix:
         return None
     fqdn = f"{hostname}.{suffix}"
@@ -355,10 +372,10 @@ def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
     or without a letter in its first label, or a name holding anything but letters,
     digits, `-`, `_` and `.`.
     """
-    cleaned = _clean(name)
+    cleaned = _normalized(name)
     if cleaned is None:
         return []
-    cleaned = cleaned.replace(_IDEOGRAPHIC_STOP, ".").removesuffix(".")
+    cleaned = _without_root_dot(cleaned)
     if (
         len(cleaned.encode()) > _MAX_NAME_BYTES
         or cleaned in PLACEHOLDERS
@@ -388,7 +405,7 @@ def host_identifiers(name: object, domain: object = None) -> list[Identifier]:
 
 def _ascii_dots_in_domain(address: str) -> str:
     mailbox, at, domain = address.partition("@")
-    return f"{mailbox}{at}{domain.replace(_IDEOGRAPHIC_STOP, '.')}"
+    return f"{mailbox}{at}{_with_ascii_dots(domain)}"
 
 
 def email_identifiers(value: object) -> list[Identifier]:
@@ -401,7 +418,7 @@ def email_identifiers(value: object) -> list[Identifier]:
     service account of the customer is kept), a mailbox holding one of
     `\\ : / < > ( ) [ ] , ; "`, or an address over 254 characters.
     """
-    cleaned = _clean(value)
+    cleaned = _normalized(value)
     if cleaned is None:
         return []
     email = _ascii_dots_in_domain(cleaned)
@@ -435,7 +452,7 @@ def account_identifiers(name: object) -> list[Identifier]:
     A login ending with `$` is the account of a machine or of a managed service, not
     of a person: it gives no account, and the machine is described by its own fields.
     """
-    value = _clean(name)
+    value = _normalized(name)
     if value is None:
         return []
     login = value.rpartition("\\")[2].strip()
@@ -467,5 +484,5 @@ def sid_identifiers(value: object) -> list[Identifier]:
     Returns an empty list for anything else: a well-known SID, a built-in account, a
     GUID.
     """
-    sid = normalize_sid(_clean(value))
+    sid = normalize_sid(_normalized(value))
     return [Identifier("sid", sid.lower())] if sid else []
