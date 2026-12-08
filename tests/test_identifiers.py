@@ -3,15 +3,21 @@ from typing import get_args
 import pytest
 
 from sekoia_automation_models.identifiers import (
+    BUILT_IN_ACCOUNTS,
     CATALOG,
+    DAEMON_ACCOUNTS,
+    SHARED_USERNAMES,
+    SYSTEM_IDENTITIES,
     USER_FIELD_GROUPS,
     Identifier,
     IdentifierName,
     account_identifiers,
+    account_type,
     email_identifiers,
     host_identifiers,
     sid_identifiers,
 )
+from sekoia_automation_models.ocsf.user import UserTypeId
 
 Id = Identifier
 
@@ -229,7 +235,6 @@ def test_a_login_gives_a_username_or_an_email(name, expected):
         "CORP\\SRV-01$",
         "srv-01$@corp.example",
         "Administrator",
-        "CORP\\administrator",
         "root",
         "SYSTEM",
         "krbtgt",
@@ -441,7 +446,7 @@ def test_a_login_is_read_after_its_domain_prefix_and_without_invisible_character
 @pytest.mark.parametrize(
     "name",
     [
-        "CORP\\ root",
+        " root ",
         "ADMINISTRATOR​",
         "ro​ot",
         "SYSTÈME",
@@ -537,3 +542,183 @@ def test_a_long_email_gives_the_same_identifier_as_a_login_and_as_an_email():
     assert (
         account_identifiers(email) == email_identifiers(email) == [Id("email", email)]
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("CORP\\Administrator", "corp\\administrator"),
+        ("SRV-01\\root", "srv-01\\root"),
+        ("corp.example\\krbtgt", "corp.example\\krbtgt"),
+        ("CORP\\postgres", "corp\\postgres"),
+        ("CORP\\test", "corp\\test"),
+        ("CORP\\ root", "corp\\root"),
+    ],
+)
+def test_a_shared_account_is_kept_with_the_scope_of_its_login(name, expected):
+    assert account_identifiers(name) == [Id("username", expected)]
+
+
+def test_a_shared_account_takes_its_domain_when_its_login_has_no_scope():
+    assert account_identifiers("Administrator", domain="CORP", host="srv-01") == [
+        Id("username", "corp\\administrator")
+    ]
+
+
+@pytest.mark.parametrize("host", ["SRV-01", "srv-01.corp.example", ["SRV-01"]])
+def test_a_shared_account_takes_the_short_name_of_its_machine_without_a_domain(host):
+    assert account_identifiers("root", host=host) == [Id("username", "srv-01\\root")]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "NT AUTHORITY\\administrator",
+        "AUTORITE NT\\administrateur",
+        "BUILTIN\\Administrator",
+        "IIS APPPOOL\\DefaultAppPool",
+        "WORKGROUP\\guest",
+        ".\\Administrator",
+        "unknown\\root",
+        "work\u034fgroup\\root",
+        "local\u034fhost\\root",
+        "10.0.0.1\\root",
+    ],
+)
+def test_a_pseudo_domain_is_no_scope_and_leaves_the_machine(name):
+    login = name.rpartition("\\")[2].lower()
+    assert account_identifiers(name) == []
+    assert account_identifiers(name, host="srv-01") == [
+        Id("username", f"srv-01\\{login}")
+    ]
+
+
+@pytest.mark.parametrize("name", sorted(SHARED_USERNAMES - SYSTEM_IDENTITIES))
+def test_every_shared_account_needs_a_scope(name):
+    assert account_identifiers(name) == []
+    assert account_identifiers(name, domain="unknown", host="localhost") == []
+    assert account_identifiers(name, host="srv-01") == [
+        Id("username", f"srv-01\\{name}")
+    ]
+
+
+@pytest.mark.parametrize("name", sorted(SYSTEM_IDENTITIES))
+def test_an_identity_of_the_system_is_no_account_whatever_its_scope(name):
+    assert account_identifiers(name, domain="CORP", host="srv-01") == []
+    assert account_identifiers(f"CORP\\{name}", host="srv-01") == []
+
+
+def test_another_account_ignores_the_domain_and_the_machine():
+    assert account_identifiers("CORP\\JDoe", domain="OTHER", host="srv-01") == [
+        Id("username", "jdoe"),
+        Id("username", "corp\\jdoe", legacy=True),
+    ]
+    assert account_identifiers("jdoe", domain="CORP", host="srv-01") == [
+        Id("username", "jdoe")
+    ]
+
+
+def test_a_scoped_account_is_kept_up_to_255_bytes_and_refused_over():
+    labels = ".".join(["a" * 63] * 3)
+    longest = f"{labels}.{'a' * 58}"
+    assert len(f"{longest}\\root".encode()) == 255
+    assert account_identifiers("root", domain=longest) == [
+        Id("username", f"{longest}\\root")
+    ]
+    assert account_identifiers("root", domain=f"{longest}a") == []
+    assert account_identifiers("root", domain=f"{longest}a", host="srv-01") == []
+
+
+def test_a_shared_login_over_255_bytes_is_refused_whatever_its_machine():
+    assert account_identifiers("a" * 300 + "\\root", host="srv-01") == []
+
+
+@pytest.mark.parametrize("name", sorted(BUILT_IN_ACCOUNTS | DAEMON_ACCOUNTS))
+def test_a_built_in_or_daemon_account_is_a_system_account(name):
+    assert account_type(name) is UserTypeId.SYSTEM
+    assert account_type(f"CORP\\{name.upper()}") is UserTypeId.SYSTEM
+
+
+@pytest.mark.parametrize(
+    "name", ["jdoe", "CORP\\jdoe", "test", "ubuntu", "system", None, 12, "", ["a", "b"]]
+)
+def test_any_other_account_has_no_known_type(name):
+    assert account_type(name) is None
+
+
+def test_the_shared_usernames_are_split_in_families_without_overlap():
+    families = [BUILT_IN_ACCOUNTS, DAEMON_ACCOUNTS, SYSTEM_IDENTITIES]
+    assert sum(len(family) for family in families) == len(frozenset().union(*families))
+    assert frozenset().union(*families) < SHARED_USERNAMES
+
+
+@pytest.mark.parametrize("host", ["WORKGROUP", "workgroup.corp.example", "builtin"])
+def test_a_machine_named_as_a_pseudo_domain_is_no_scope(host):
+    assert account_identifiers("root", host=host) == []
+
+
+def test_a_scope_is_written_as_dns_compares_it():
+    assert account_identifiers("root", domain="Straße.de") == [
+        Id("username", "strasse.de\\root")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "context"),
+    [
+        ("CORP\\Administrator", {}),
+        ("root", {"host": "SRV-01.corp.example"}),
+        ("postgres", {"domain": "Straße.de"}),
+    ],
+)
+def test_a_scoped_username_read_again_gives_itself(name, context):
+    [identifier] = account_identifiers(name, **context)
+    assert account_identifiers(identifier.value) == [identifier]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".\\Administrator",
+        "BUILTIN\\Administrator",
+        "NT SERVICE\\MSSQLSERVER",
+        "WORKGROUP\\guest",
+        "localhost\\root",
+    ],
+)
+def test_a_login_that_says_it_is_local_takes_its_machine_whatever_the_domain(name):
+    login = name.rpartition("\\")[2].lower()
+    assert account_identifiers(name, domain="CORP", host="srv-01") == [
+        Id("username", f"srv-01\\{login}")
+    ]
+    assert account_identifiers(name, domain="CORP") == []
+
+
+@pytest.mark.parametrize(
+    ("name", "context"),
+    [
+        ("administrator", {"domain": "SRV-01", "host": "srv-01.corp.example"}),
+        ("SRV-01.corp.example\\Administrator", {"host": "srv-01.corp.example"}),
+        ("SRV-01\\Administrator", {"domain": "CORP", "host": "srv-01.corp.example"}),
+    ],
+)
+def test_a_scope_that_names_the_machine_is_written_as_its_short_name(name, context):
+    assert account_identifiers(name, **context) == [
+        Id("username", "srv-01\\administrator")
+    ]
+
+
+def test_a_netbios_name_cut_to_15_characters_is_the_machine():
+    assert account_identifiers(
+        "Administrator", domain="WORKSTATION-FIN", host="workstation-finance-07"
+    ) == [Id("username", "workstation-finance-07\\administrator")]
+    assert account_identifiers(
+        "Administrator", domain="WORKSTATION-FIN", host="workstation-hr-01"
+    ) == [Id("username", "workstation-fin\\administrator")]
+
+
+def test_a_domain_account_keeps_its_domain_on_every_machine():
+    for host in ("srv-01", "srv-02"):
+        assert account_identifiers("krbtgt", domain="CORP", host=host) == [
+            Id("username", "corp\\krbtgt")
+        ]

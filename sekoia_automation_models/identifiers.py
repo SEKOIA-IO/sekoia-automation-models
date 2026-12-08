@@ -3,7 +3,8 @@ Asset identifiers: one way to write a raw value as the identifier of a machine o
 account.
 
 Every function returns the identifiers of a value, strongest first, and an empty list
-when the value identifies nothing. It never raises, whatever the type of the value.
+when the value identifies nothing, except `account_type`, which tells the type of an
+account from its login. None raises, whatever the type of the value.
 Values are in lower case and in their Unicode compatibility form (NFKC), without
 invisible format characters; a value holding a control character is refused. An
 identifier marked `legacy` is the form the value had before these rules: it is only
@@ -18,6 +19,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal
 
+from sekoia_automation_models.ocsf.user import UserTypeId
 from sekoia_automation_models.sid import normalize_sid
 
 PLACEHOLDERS = frozenset(
@@ -71,54 +73,92 @@ GENERIC_MAILBOXES = frozenset(
     }
 )
 
-SHARED_USERNAMES = frozenset(
+BUILT_IN_ACCOUNTS = frozenset(
     {
         "root",
-        "system",
-        "système",
         "admin",
         "administrator",
         "administrateur",
+        "guest",
+        "invité",
+        "defaultaccount",
+        "wdagutilityaccount",
+        "krbtgt",
+    }
+)
+
+DAEMON_ACCOUNTS = frozenset(
+    {
+        "defaultapppool",
+        "www-data",
+        "postgres",
+        "nobody",
+        "mysql",
+        "backup",
+        "iusr",
+        "mail",
+        "postfix",
+        "oracle",
+        "sshd",
+        "mssqlserver",
+        "ftp",
+    }
+)
+
+SYSTEM_IDENTITIES = frozenset(
+    {
+        "system",
+        "système",
         "service local",
         "local service",
         "service réseau",
         "network service",
         "anonymous logon",
-        "app",
-        "test",
-        "defaultapppool",
-        "www-data",
-        "application",
-        "anonymous",
-        "postgres",
-        "nobody",
-        "user",
-        "mysql",
-        "backup",
-        "guest",
-        "invité",
-        "defaultaccount",
-        "wdagutilityaccount",
-        "iusr",
-        "krbtgt",
-        "info",
-        "mail",
-        "postfix",
-        "scanner",
-        "oracle",
-        "sshd",
-        "mssqlserver",
-        "service",
-        "ftp",
-        "noreply",
-        "linux",
-        "ubuntu",
-        "debian",
-        "centos",
-        "redhat",
-        "windows",
     }
 )
+
+SHARED_USERNAMES = (
+    BUILT_IN_ACCOUNTS
+    | DAEMON_ACCOUNTS
+    | SYSTEM_IDENTITIES
+    | frozenset(
+        {
+            "anonymous",
+            "app",
+            "application",
+            "centos",
+            "debian",
+            "info",
+            "linux",
+            "noreply",
+            "redhat",
+            "scanner",
+            "service",
+            "test",
+            "ubuntu",
+            "user",
+            "windows",
+        }
+    )
+)
+
+PSEUDO_SCOPES = frozenset(
+    {
+        "nt authority",
+        "autorite nt",
+        "autorité nt",
+        "builtin",
+        "nt service",
+        "iis apppool",
+        "window manager",
+        "font driver host",
+        "nt virtual machine",
+        "workgroup",
+    }
+)
+
+_SCOPED_USERNAMES = SHARED_USERNAMES - SYSTEM_IDENTITIES
+_SYSTEM_ACCOUNTS = BUILT_IN_ACCOUNTS | DAEMON_ACCOUNTS
 
 USER_FIELD_GROUPS = (
     "user",
@@ -139,6 +179,7 @@ _MAX_RAW_LENGTH = 2048
 _MAX_NAME_BYTES = 255
 _MAX_FQDN_LENGTH = 253
 _MAX_EMAIL_LENGTH = 254
+_NETBIOS_NAME_LENGTH = 15
 
 _REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Co", "Cn"})
 _IDEOGRAPHIC_STOP = "\u3002"
@@ -436,7 +477,50 @@ def email_identifiers(value: object) -> list[Identifier]:
     ]
 
 
-def account_identifiers(name: object) -> list[Identifier]:
+def _is_local_scope(scope: str) -> bool:
+    return scope == "." or scope in PSEUDO_SCOPES or scope in LOOPBACK_HOSTNAMES
+
+
+def _names_machine(scope: str, machine: str, names: frozenset[str]) -> bool:
+    netbios = len(scope) == _NETBIOS_NAME_LENGTH and machine.startswith(scope)
+    return scope in names or netbios
+
+
+def _account_scope(prefix: str, domain: object, host: object) -> str | None:
+    identifiers = host_identifiers(host)
+    names = frozenset(identifier.value for identifier in identifiers)
+    machine = next(
+        (
+            identifier.value
+            for identifier in identifiers
+            if identifier.type == "hostname"
+            and not identifier.legacy
+            and identifier.value not in PSEUDO_SCOPES
+        ),
+        None,
+    )
+    for candidate in (prefix, _normalized(domain)):
+        written = candidate.strip() if candidate else ""
+        if not written:
+            continue
+        if _is_local_scope(written):
+            return machine
+        scope = _dns_form(_without_root_dot(written))
+        if not scope or scope in PLACEHOLDERS or _is_ip_address(scope):
+            continue
+        if _is_local_scope(scope):
+            return machine
+        if not any(character.isalpha() for character in scope):
+            continue
+        if machine and _names_machine(scope, machine, names):
+            return machine
+        return scope
+    return machine
+
+
+def account_identifiers(
+    name: object, *, domain: object = None, host: object = None
+) -> list[Identifier]:
     """
     Return the identifiers of an account from its login.
 
@@ -444,10 +528,24 @@ def account_identifiers(name: object) -> list[Identifier]:
     and no username. Any other login gives a username, then the whole value as the
     legacy username when a prefix was removed.
 
-    Returns an empty list for a placeholder, a machine account (`NAME$`), a shared or
-    built-in account such as `administrator`, a temporary account such as `sshd_1234`,
-    a SID, a value without a letter, over 255 bytes, or holding a time or an IP
-    address.
+    A shared account, such as `administrator`, `postgres` or `test`, exists under the
+    same name on every machine: it gives a username only with the place where that
+    name is unique, written `scope\\name`. The scope is the prefix of the login, else
+    `domain`, the domain of the account, else the short name of `host`, the machine
+    the account was seen on. A prefix or a domain that names this machine, by its
+    short name, its full name or its NetBIOS name of 15 characters, is written as its
+    short name: `SRV-01\\root`, `srv-01.corp.example\\root` and `root` on the host
+    `srv-01.corp.example` all give `srv-01\\root`. Without `host`, a full name in the
+    prefix is kept whole. A login that says it is local, with `.`, `localhost` or a
+    pseudo domain such as `NT AUTHORITY`, `BUILTIN` or `WORKGROUP`, takes the machine
+    and never `domain`. A scope is written as DNS compares it, and a domain is not
+    resolved: `CORP` and `corp.example` give two usernames. `domain` and `host` are
+    not used for any other account.
+
+    Returns an empty list for a placeholder, a machine account (`NAME$`), a shared
+    account without a scope, an identity of the system such as `SYSTEM` or
+    `LOCAL SERVICE`, a temporary account such as `sshd_1234`, a SID, a value without a
+    letter, over 255 bytes, or holding a time or an IP address.
 
     A login ending with `$` is the account of a machine or of a managed service, not
     of a person: it gives no account, and the machine is described by its own fields.
@@ -455,13 +553,21 @@ def account_identifiers(name: object) -> list[Identifier]:
     value = _normalized(name)
     if value is None:
         return []
-    login = value.rpartition("\\")[2].strip()
+    prefix, _, login = value.rpartition("\\")
+    login = login.strip()
     if emails := email_identifiers(login):
         return emails
+    if len(value.encode()) > _MAX_NAME_BYTES:
+        return []
+    if login in _SCOPED_USERNAMES:
+        scope = _account_scope(prefix, domain, host)
+        scoped = f"{scope}\\{login}"
+        if scope is None or len(scoped.encode()) > _MAX_NAME_BYTES:
+            return []
+        return [Identifier("username", scoped)]
     if (
-        len(value.encode()) > _MAX_NAME_BYTES
-        or login in PLACEHOLDERS
-        or login in SHARED_USERNAMES
+        login in PLACEHOLDERS
+        or login in SYSTEM_IDENTITIES
         or not any(character.isalpha() for character in login)
         or _MACHINE_ACCOUNT.search(login)
         or _EPHEMERAL_ACCOUNT.fullmatch(login)
@@ -474,6 +580,19 @@ def account_identifiers(name: object) -> list[Identifier]:
     if login == value:
         return [username]
     return [username, Identifier("username", value, legacy=True)]
+
+
+def account_type(name: object) -> UserTypeId | None:
+    """
+    Return `UserTypeId.SYSTEM` for a built-in account (`administrator`, `root`,
+    `krbtgt`) or the account of a daemon (`postgres`, `www-data`), with or without its
+    `DOMAIN\\` prefix, and `None` when the login does not tell the type of the account.
+    """
+    value = _normalized(name)
+    if value is None:
+        return None
+    login = value.rpartition("\\")[2].strip()
+    return UserTypeId.SYSTEM if login in _SYSTEM_ACCOUNTS else None
 
 
 def sid_identifiers(value: object) -> list[Identifier]:

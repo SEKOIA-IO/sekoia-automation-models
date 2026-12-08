@@ -23,7 +23,8 @@ from sekoia_automation_models.ocsf.software import SoftwareEnrichmentObject
 `sekoia_automation_models.identifiers` writes a raw value as the identifiers of a machine or an
 account, the same way for every source. Each function returns a list, strongest first, and an
 empty list when the value identifies nothing (a placeholder such as `unknown`, a loopback name,
-an IP address, a machine or shared account, a well-known SID).
+an IP address, a machine account, a shared account without its domain or machine, a well-known
+SID).
 
 ```python
 from sekoia_automation_models.identifiers import account_identifiers, host_identifiers, sid_identifiers
@@ -37,6 +38,9 @@ host_identifiers("srv-01", "corp.example")
 
 account_identifiers("CORP\\JDoe")
 # [Identifier("username", "jdoe"), Identifier("username", "corp\\jdoe", legacy=True)]
+
+account_identifiers("root", host="SRV-01.corp.example")
+# [Identifier("username", "srv-01\\root")]
 
 account_identifiers("support@corp.example")
 # [Identifier("email", "support@corp.example", generic=True)]
