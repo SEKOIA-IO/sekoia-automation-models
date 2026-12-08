@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0]
+
 ### Added
 
 - `account_identifiers` takes the `domain` and the `host` of an account and gives a shared account, such as `administrator`, `postgres` or `test`, a username written `scope\name`, where the scope is the prefix of its login, else its domain, else the short name of its machine. A prefix or a domain that names the machine is written as its short name, and a login that says it is local (`.`, `BUILTIN`, `NT SERVICE`…) takes the machine. Without a scope it still gives nothing, and so does an identity of the system such as `SYSTEM`. `CORP\administrator`, which gave nothing, now gives `corp\administrator`.
