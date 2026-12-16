@@ -39,8 +39,39 @@ def test_hardware_info_and_instance_id_are_optional():
     assert device.instance_uid is None
 
 
-def test_every_hardware_info_field_is_optional():
-    assert DeviceHardwareInfo().model_dump(exclude_none=True) == {}
+HARDWARE_INFO_VALUES = {
+    "bios_date": "03/15/2024",
+    "bios_manufacturer": "HP",
+    "bios_ver": "U23 Ver. 01.12.00",
+    "chassis": "Notebook",
+    "cpu_architecture": "x86_64",
+    "cpu_bits": 64,
+    "cpu_cores": 8,
+    "cpu_count": 1,
+    "cpu_speed": 2800,
+    "cpu_type": "Intel(R) Core(TM) i7-1185G7",
+    "ram_size": 16384,
+    "serial_number": "5CG1234XYZ",
+    "uuid": "4c4c4544-0047-3410-8057-b4c04f4e4b32",
+    "vendor_name": "HP",
+}
+
+
+def test_every_hardware_info_field_is_tested():
+    assert set(HARDWARE_INFO_VALUES) == set(DeviceHardwareInfo.model_fields)
+
+
+@pytest.mark.parametrize(("field", "value"), HARDWARE_INFO_VALUES.items())
+def test_a_hardware_info_field_keeps_its_value(field, value):
+    hw_info = DeviceHardwareInfo.model_validate({field: value})
+
+    assert getattr(hw_info, field) == value
+    assert hw_info.model_dump(exclude_none=True) == {field: value}
+
+
+@pytest.mark.parametrize("field", HARDWARE_INFO_VALUES)
+def test_a_hardware_info_field_defaults_to_none(field):
+    assert getattr(DeviceHardwareInfo(), field) is None
 
 
 def test_hardware_info_is_read_from_a_payload():
