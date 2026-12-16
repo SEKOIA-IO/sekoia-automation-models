@@ -64,3 +64,22 @@ uv run ruff check .
 uv run mypy
 uv run pytest
 ```
+
+## Releasing
+
+Every pull request that changes the package is released once merged. A change to the package is a
+change to any file in `sekoia_automation_models/`, or to the package metadata in `pyproject.toml`
+(the `[project]` table, e.g. the dependencies, `[build-system]` or `[tool.hatch]`). Such a pull
+request must:
+
+1. bump `version` in `pyproject.toml`, following [Semantic Versioning](https://semver.org/spec/v2.0.0.html),
+   and run `uv lock` to update `uv.lock`;
+2. add a `## X.Y.Z` section for this version to `CHANGELOG.md` (optionally `## X.Y.Z - YYYY-MM-DD`),
+   describing the changes.
+
+The `Check version bump` job fails until both are done. Pull requests that only change tests, CI,
+documentation or tooling configuration don't need a new version.
+
+When a pull request is merged to `main` with a new version, the `Release` workflow publishes the
+version to PyPI, then creates the `vX.Y.Z` tag and the GitHub release, with the changelog section
+as release notes. If a release fails, re-run the failed jobs of its `Release` run.
