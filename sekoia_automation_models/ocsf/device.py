@@ -118,6 +118,28 @@ class DeviceTypeStr(StrEnum):
     OTHER = "Other"
 
 
+class DeviceHardwareInfo(BaseModel):
+    """
+    Hardware information of a device in the OCSF format.
+    https://schema.ocsf.io/1.5.0/objects/device_hw_info
+    """
+
+    bios_date: str | None = None
+    bios_manufacturer: str | None = None
+    bios_ver: str | None = None
+    chassis: str | None = None
+    cpu_architecture: str | None = None
+    cpu_bits: int | None = None
+    cpu_cores: int | None = None
+    cpu_count: int | None = None
+    cpu_speed: int | None = None
+    cpu_type: str | None = None
+    ram_size: int | None = None
+    serial_number: str | None = None
+    uuid: str | None = None
+    vendor_name: str | None = None
+
+
 class Device(BaseModel):
     """
     Device model represents a device object in the OCSF format.
@@ -139,9 +161,11 @@ class Device(BaseModel):
     eid: str | None = None
     first_seen_time: float | None = None
     groups: list[Group] | None = None
+    hw_info: DeviceHardwareInfo | None = None
     hypervisor: str | None = None
     iccid: str | None = None
     imei_list: list[str] | None = None
+    instance_uid: str | None = None
     ip: str | None = None
     is_backed_up: bool | None = None
     is_compliant: bool | None = None

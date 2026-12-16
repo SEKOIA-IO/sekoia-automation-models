@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.9.0
+
+### Added
+
+- `Device` takes the `hw_info` object of OCSF (`DeviceHardwareInfo`, with the `serial_number` of the device) and `instance_uid`, the ID of a cloud instance, so connectors can send the serial number and the instance ID asset merging matches on.
+
 ## 1.8.0
 
 ### Added
