@@ -15,6 +15,7 @@ from sekoia_automation_models.identifiers import (
     account_type,
     email_identifiers,
     host_identifiers,
+    serial_identifiers,
     sid_identifiers,
 )
 from sekoia_automation_models.ocsf.user import UserTypeId
@@ -271,6 +272,7 @@ def test_a_megabyte_of_input_is_refused_by_every_function(value):
     assert email_identifiers(value) == []
     assert host_identifiers(value) == []
     assert account_identifiers(value) == []
+    assert serial_identifiers(value) == []
 
 
 @pytest.mark.parametrize(
@@ -282,6 +284,7 @@ def test_a_megabyte_of_input_is_refused_by_every_function(value):
         (account_identifiers, "John.Doe@Corp.Example"),
         (email_identifiers, "John.Doe@Corp.Example"),
         (sid_identifiers, "S-1-5-21-1-2-3-1000"),
+        (serial_identifiers, "5CG1234XYZ"),
     ],
 )
 def test_a_normalized_value_comes_back_unchanged_and_without_a_previous_form(
@@ -298,17 +301,19 @@ def test_a_normalized_value_comes_back_unchanged_and_without_a_previous_form(
         assert again == [identifier]
 
 
-def test_the_catalogue_describes_the_five_types():
-    assert set(CATALOG) == {"hostname", "fqdn", "username", "email", "sid"}
+def test_the_catalogue_describes_the_six_types():
+    assert set(CATALOG) == {"hostname", "fqdn", "username", "email", "sid", "serial"}
     assert set(CATALOG) == set(get_args(IdentifierName))
     assert {name for name, kind in CATALOG.items() if kind.strong} == {
         "fqdn",
         "email",
         "sid",
+        "serial",
     }
     assert {name for name, kind in CATALOG.items() if not kind.creates_asset} == {
         "fqdn",
         "sid",
+        "serial",
     }
     assert {kind.asset_type for kind in CATALOG.values()} == {"host", "account"}
     assert all(name == kind.name for name, kind in CATALOG.items())
@@ -320,6 +325,7 @@ def test_every_identifier_a_function_returns_has_its_type_in_the_catalogue():
         + account_identifiers("CORP\\jdoe")
         + account_identifiers("jdoe@corp.example")
         + sid_identifiers("S-1-5-21-1-2-3-1000")
+        + serial_identifiers("5CG1234XYZ")
     )
     assert {identifier.type for identifier in produced} == set(CATALOG)
 
@@ -722,3 +728,40 @@ def test_a_domain_account_keeps_its_domain_on_every_machine():
         assert account_identifiers("krbtgt", domain="CORP", host=host) == [
             Id("username", "corp\\krbtgt")
         ]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("5CG1234XYZ", "5cg1234xyz"),
+        ("  ABC-123  ", "abc-123"),
+        ("VMware-42 1a 2b 3c", "vmware-42 1a 2b 3c"),
+        (["C02XK1JHJG5J"], "c02xk1jhjg5j"),
+    ],
+)
+def test_a_serial_number_is_kept_in_lower_case(value, expected):
+    assert serial_identifiers(value) == [Id("serial", expected)]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "   ",
+        "0",
+        "N/A",
+        "unknown",
+        "To Be Filled By O.E.M.",
+        "Default string",
+        "System Serial Number",
+        "Not Specified",
+        "0123456789",
+        "00000000",
+        "XXXXXXXX",
+        "abc",
+        ["a1b2c3", "d4e5f6"],
+        12345678,
+    ],
+)
+def test_a_value_that_names_no_machine_is_no_serial_number(value):
+    assert serial_identifiers(value) == []
