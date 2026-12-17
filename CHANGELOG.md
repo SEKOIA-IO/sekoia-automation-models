@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.10.0
+
+### Added
+
+- `serial_identifiers` writes the serial number of a machine as a `serial` identifier, in lower case, and returns nothing for a placeholder firmware writes (`To Be Filled By O.E.M.`, `Default string`, `0`...), a value shorter than four characters or one that repeats a single character. `serial` joins `CATALOG` as a strong host identifier, read from `device.hw_info.serial_number`, that never creates an asset on its own.
+- `Cloud`, the OCSF cloud object (provider, account, region, zone, project), and an optional `cloud` on `DeviceOCSFModel` and `VulnerabilityOCSFModel`, so connectors can send the cloud account a cloud instance ID belongs to.
+
 ## 1.9.0
 
 ### Added

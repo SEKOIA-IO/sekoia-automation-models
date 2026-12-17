@@ -41,6 +41,27 @@ PLACEHOLDERS = frozenset(
     }
 )
 
+# Values firmware writes in place of a serial number it does not know, in lower case
+PLACEHOLDER_SERIAL_NUMBERS = frozenset(
+    {
+        "0123456789",
+        "123456789",
+        "chassis serial number",
+        "default string",
+        "invalid",
+        "none",
+        "not applicable",
+        "not specified",
+        "o.e.m.",
+        "oem",
+        "serial number",
+        "system serial number",
+        "to be filled by o.e.m.",
+        "to be filled by oem",
+    }
+)
+_MIN_SERIAL_LENGTH = 4
+
 LOOPBACK_HOSTNAMES = frozenset(
     {
         "localhost",
@@ -200,7 +221,7 @@ _EPHEMERAL_ACCOUNT = re.compile(
 _TIME_OR_IP = re.compile(r"\d{2}:\d{2}:\d{2}|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}")
 
 
-IdentifierName = Literal["hostname", "fqdn", "username", "email", "sid"]
+IdentifierName = Literal["hostname", "fqdn", "username", "email", "sid", "serial"]
 
 
 @dataclass(frozen=True)
@@ -282,6 +303,14 @@ CATALOG: Mapping[str, IdentifierType] = MappingProxyType(
                 creates_asset=False,
                 ocsf_fields=("user.account.uid",),
                 ecs_fields=_user_fields("id"),
+            ),
+            IdentifierType(
+                name="serial",
+                asset_type="host",
+                strong=True,
+                creates_asset=False,
+                ocsf_fields=("device.hw_info.serial_number",),
+                ecs_fields=(),
             ),
         )
     }
@@ -605,3 +634,24 @@ def sid_identifiers(value: object) -> list[Identifier]:
     """
     sid = normalize_sid(_normalized(value))
     return [Identifier("sid", sid.lower())] if sid else []
+
+
+def serial_identifiers(value: object) -> list[Identifier]:
+    """
+    Return the serial number of a machine, in lower case.
+
+    Returns an empty list for a value firmware writes when it does not know the
+    serial number (`To Be Filled By O.E.M.`, `Default string`, `0`...), a value
+    shorter than four characters, and a value that repeats one character
+    (`00000000`, `XXXXXXXX`).
+    """
+    serial = _normalized(value)
+    if (
+        not serial
+        or serial in PLACEHOLDERS
+        or serial in PLACEHOLDER_SERIAL_NUMBERS
+        or len(serial) < _MIN_SERIAL_LENGTH
+        or len(set(serial)) == 1
+    ):
+        return []
+    return [Identifier("serial", serial)]

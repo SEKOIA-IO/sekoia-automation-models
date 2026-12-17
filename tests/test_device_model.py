@@ -1,12 +1,15 @@
 import pytest
 from pydantic import ValidationError
 
+from sekoia_automation_models.ocsf.cloud import Cloud
 from sekoia_automation_models.ocsf.device import (
     Device,
     DeviceHardwareInfo,
+    DeviceOCSFModel,
     DeviceTypeId,
     DeviceTypeStr,
 )
+from sekoia_automation_models.ocsf.user import AccountTypeId
 
 
 def _device(**fields) -> Device:
@@ -102,3 +105,47 @@ def test_a_device_without_its_required_hostname_is_refused():
             uid="dev-1",
             hw_info=DeviceHardwareInfo(),
         )
+
+
+def test_an_event_carries_its_cloud_account():
+    event = DeviceOCSFModel.model_validate(
+        {
+            "activity_id": 2,
+            "activity_name": "Collect",
+            "category_name": "Discovery",
+            "category_uid": 5,
+            "class_name": "Device Inventory Info",
+            "class_uid": 5001,
+            "type_name": "Device Inventory Info: Collect",
+            "type_uid": 500102,
+            "time": 1735689600,
+            "metadata": {"product": {"name": "Tenable"}, "version": "1.6.0"},
+            "device": {
+                "type_id": 2,
+                "type": "Desktop",
+                "uid": "dev-1",
+                "hostname": "pc1",
+            },
+            "cloud": {
+                "provider": "AWS",
+                "region": "eu-west-3",
+                "account": {
+                    "name": "123456789012",
+                    "uid": "123456789012",
+                    "type_id": 10,
+                    "type": "AWS Account",
+                },
+            },
+        }
+    )
+
+    assert event.cloud is not None
+    assert event.cloud.account is not None
+    assert event.cloud.account.uid == "123456789012"
+    assert event.cloud.account.type_id == AccountTypeId.AWS_ACCOUNT
+
+
+def test_the_cloud_is_optional_and_needs_its_provider():
+    assert Cloud(provider="Azure").account is None
+    with pytest.raises(ValidationError):
+        Cloud.model_validate({"region": "westeurope"})
