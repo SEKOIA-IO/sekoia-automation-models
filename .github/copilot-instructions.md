@@ -75,23 +75,11 @@ JSON schemas stored in `.github/schemas/`. The three top-level models are:
 
 ## Schema Files
 
-The JSON schemas in `.github/schemas/` are auto-generated from the Pydantic
-models via `Model.model_json_schema()`. They must be regenerated and committed
-whenever a model changes. To regenerate:
+The JSON schemas in `.github/schemas/` are the OCSF schemas themselves (see their
+`$id`), not generated from the Pydantic models. Never ask to regenerate them when a
+model changes: they are the reference the models are checked against. Replace them
+only to follow a new OCSF version.
 
-```bash
-uv run python - << 'EOF'
-import json
-from sekoia_automation_models.ocsf.vulnerability import VulnerabilityOCSFModel
-from sekoia_automation_models.ocsf.user import UserOCSFModel
-from sekoia_automation_models.ocsf.device import DeviceOCSFModel
-
-for name, Model in [
-    ("VulnerabilityOCSFModel", VulnerabilityOCSFModel),
-    ("UserOCSFModel", UserOCSFModel),
-    ("DeviceOCSFModel", DeviceOCSFModel),
-]:
-    with open(f".github/schemas/{name}.json", "w") as f:
-        json.dump(Model.model_json_schema(), f, indent=2)
-EOF
-```
+The models are stricter or looser than OCSF on purpose in a few places. `cloud`,
+`osint` and `severity_id` are required by OCSF but not by our models, so the
+connectors that do not send them keep validating.
