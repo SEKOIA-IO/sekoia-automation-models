@@ -3,10 +3,14 @@ from sekoia_automation_models.ocsf.base import (
     OCSFBaseModel,
     Product,
 )
+from sekoia_automation_models.ocsf.cloud import (
+    Cloud,
+)
 from sekoia_automation_models.ocsf.device import (
     Device,
     DeviceDataObject,
     DeviceEnrichmentObject,
+    DeviceHardwareInfo,
     DeviceOCSFModel,
     DeviceTypeId,
     DeviceTypeStr,
@@ -82,11 +86,13 @@ __all__ = [
     "Account",
     "AccountTypeId",
     "AccountTypeStr",
+    "Cloud",
     "ComponentTypeId",
     "ComponentTypeStr",
     "Device",
     "DeviceDataObject",
     "DeviceEnrichmentObject",
+    "DeviceHardwareInfo",
     "DeviceOCSFModel",
     "DeviceTypeId",
     "DeviceTypeStr",
