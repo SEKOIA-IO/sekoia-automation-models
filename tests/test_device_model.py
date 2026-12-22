@@ -107,25 +107,25 @@ def test_a_device_without_its_required_hostname_is_refused():
         )
 
 
+DEVICE_EVENT = {
+    "activity_id": 2,
+    "activity_name": "Collect",
+    "category_name": "Discovery",
+    "category_uid": 5,
+    "class_name": "Device Inventory Info",
+    "class_uid": 5001,
+    "type_name": "Device Inventory Info: Collect",
+    "type_uid": 500102,
+    "time": 1735689600,
+    "metadata": {"product": {"name": "Tenable"}, "version": "1.6.0"},
+    "device": {"type_id": 2, "type": "Desktop", "uid": "dev-1", "hostname": "pc1"},
+}
+
+
 def test_an_event_carries_its_cloud_account():
     event = DeviceOCSFModel.model_validate(
         {
-            "activity_id": 2,
-            "activity_name": "Collect",
-            "category_name": "Discovery",
-            "category_uid": 5,
-            "class_name": "Device Inventory Info",
-            "class_uid": 5001,
-            "type_name": "Device Inventory Info: Collect",
-            "type_uid": 500102,
-            "time": 1735689600,
-            "metadata": {"product": {"name": "Tenable"}, "version": "1.6.0"},
-            "device": {
-                "type_id": 2,
-                "type": "Desktop",
-                "uid": "dev-1",
-                "hostname": "pc1",
-            },
+            **DEVICE_EVENT,
             "cloud": {
                 "provider": "AWS",
                 "region": "eu-west-3",
@@ -149,3 +149,38 @@ def test_the_cloud_is_optional_and_needs_its_provider():
     assert Cloud(provider="Azure").account is None
     with pytest.raises(ValidationError):
         Cloud.model_validate({"region": "westeurope"})
+
+
+def test_the_cloud_of_an_event_is_optional():
+    assert DeviceOCSFModel.model_validate(DEVICE_EVENT).cloud is None
+
+
+CLOUD_VALUES = {
+    "account": {
+        "name": "123456789012",
+        "uid": "123456789012",
+        "type_id": 10,
+        "type": "AWS Account",
+    },
+    "cloud_partition": "aws-us-gov",
+    "org": {"name": "Example", "uid": "o-exampleorgid"},
+    "project_uid": "my-project-123",
+    "region": "eu-west-3",
+    "zone": "eu-west-3a",
+}
+
+
+@pytest.mark.parametrize(("field", "value"), CLOUD_VALUES.items())
+def test_a_cloud_field_keeps_its_value(field, value):
+    cloud = Cloud.model_validate({"provider": "AWS", field: value})
+
+    assert cloud.model_dump(exclude_none=True) == {"provider": "AWS", field: value}
+
+
+@pytest.mark.parametrize("field", CLOUD_VALUES)
+def test_a_cloud_field_defaults_to_none(field):
+    assert getattr(Cloud(provider="AWS"), field) is None
+
+
+def test_every_optional_cloud_field_is_tested():
+    assert set(Cloud.model_fields) == {"provider", *CLOUD_VALUES}
