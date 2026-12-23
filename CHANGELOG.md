@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.11.0
+
+### Added
+
+- `upn_identifiers` writes the user principal name (UPN) of a directory account as a `upn` identifier, in lower case, and returns nothing for an account outside a directory or for a name that is a plain login. `upn` joins `CATALOG` as a strong account identifier, read from `user.account.name`, that never creates an asset on its own. The documentation of `Account` tells connectors to send the UPN there.
+
 ## 1.10.0
 
 ### Added

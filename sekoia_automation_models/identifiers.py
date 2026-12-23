@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal
 
-from sekoia_automation_models.ocsf.user import UserTypeId
+from sekoia_automation_models.ocsf.user import AccountTypeId, UserTypeId
 from sekoia_automation_models.sid import normalize_sid
 
 PLACEHOLDERS = frozenset(
@@ -196,6 +196,14 @@ USER_FIELD_GROUPS = (
     "user.target",
 )
 
+# The accounts whose OCSF name is their UPN: OCSF has no field for it, and the name of
+# any other account is a login or an email
+UPN_ACCOUNT_TYPES = (
+    AccountTypeId.LDAP_ACCOUNT,
+    AccountTypeId.WINDOWS_ACCOUNT,
+    AccountTypeId.AZURE_AD_ACCOUNT,
+)
+
 _MAX_RAW_LENGTH = 2048
 _MAX_NAME_BYTES = 255
 _MAX_FQDN_LENGTH = 253
@@ -221,7 +229,9 @@ _EPHEMERAL_ACCOUNT = re.compile(
 _TIME_OR_IP = re.compile(r"\d{2}:\d{2}:\d{2}|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}")
 
 
-IdentifierName = Literal["hostname", "fqdn", "username", "email", "sid", "serial"]
+IdentifierName = Literal[
+    "hostname", "fqdn", "username", "email", "sid", "upn", "serial"
+]
 
 
 @dataclass(frozen=True)
@@ -303,6 +313,14 @@ CATALOG: Mapping[str, IdentifierType] = MappingProxyType(
                 creates_asset=False,
                 ocsf_fields=("user.account.uid",),
                 ecs_fields=_user_fields("id"),
+            ),
+            IdentifierType(
+                name="upn",
+                asset_type="account",
+                strong=True,
+                creates_asset=False,
+                ocsf_fields=("user.account.name",),
+                ecs_fields=(),
             ),
             IdentifierType(
                 name="serial",
@@ -634,6 +652,23 @@ def sid_identifiers(value: object) -> list[Identifier]:
     """
     sid = normalize_sid(_normalized(value))
     return [Identifier("sid", sid.lower())] if sid else []
+
+
+def upn_identifiers(value: object, account_type_id: object) -> list[Identifier]:
+    """
+    Return the user principal name (UPN) of a directory account, from the name and the
+    type of its OCSF account.
+
+    A UPN is written like an email (`jdoe@corp.local`) but may be no mailbox, so it has
+    its own type. Returns an empty list for an account outside a directory
+    (`UPN_ACCOUNT_TYPES`), and for a name `email_identifiers` refuses, such as a login.
+    """
+    if account_type_id not in UPN_ACCOUNT_TYPES:
+        return []
+    return [
+        Identifier("upn", address.value, generic=address.generic)
+        for address in email_identifiers(value)
+    ]
 
 
 def serial_identifiers(value: object) -> list[Identifier]:

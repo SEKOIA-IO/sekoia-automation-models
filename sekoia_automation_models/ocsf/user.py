@@ -97,6 +97,10 @@ class Account(BaseModel):
     """
     Account model represents a user account.
     https://schema.ocsf.io/1.5.0/objects/account
+
+    For a directory account (LDAP, Windows or Azure AD), `name` is the user principal
+    name (`jdoe@corp.local`) when the source gives one, and `uid` is the SID. The login
+    goes in the `name` of the user.
     """
 
     name: str
