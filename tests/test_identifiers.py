@@ -17,8 +17,9 @@ from sekoia_automation_models.identifiers import (
     host_identifiers,
     serial_identifiers,
     sid_identifiers,
+    upn_identifiers,
 )
-from sekoia_automation_models.ocsf.user import UserTypeId
+from sekoia_automation_models.ocsf.user import AccountTypeId, UserTypeId
 
 Id = Identifier
 
@@ -301,18 +302,73 @@ def test_a_normalized_value_comes_back_unchanged_and_without_a_previous_form(
         assert again == [identifier]
 
 
-def test_the_catalogue_describes_the_six_types():
-    assert set(CATALOG) == {"hostname", "fqdn", "username", "email", "sid", "serial"}
+@pytest.mark.parametrize(
+    "account_type_id",
+    [
+        AccountTypeId.LDAP_ACCOUNT,
+        AccountTypeId.WINDOWS_ACCOUNT,
+        AccountTypeId.AZURE_AD_ACCOUNT,
+    ],
+)
+def test_the_name_of_a_directory_account_is_its_upn(account_type_id):
+    assert upn_identifiers(" John.Doe@Corp.Local ", account_type_id) == [
+        Id("upn", "john.doe@corp.local")
+    ]
+
+
+@pytest.mark.parametrize(
+    "account_type_id",
+    [
+        None,
+        "LDAP Account",
+        True,
+        UserTypeId.USER,
+        AccountTypeId.UNKNOWN,
+        AccountTypeId.AWS_ACCOUNT,
+        AccountTypeId.GOOGLE_WORKSPACE,
+        AccountTypeId.OTHER,
+    ],
+)
+def test_the_name_of_an_account_outside_a_directory_is_no_upn(account_type_id):
+    assert upn_identifiers("john.doe@corp.example", account_type_id) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "Unknown", "jdoe", "jdoe@corp", "CORP\\jdoe", "pc1$@corp.local", 42],
+)
+def test_a_directory_account_named_by_no_upn_has_none(value):
+    assert upn_identifiers(value, AccountTypeId.LDAP_ACCOUNT) == []
+
+
+def test_the_upn_of_a_shared_mailbox_is_generic():
+    assert upn_identifiers("support@corp.example", AccountTypeId.AZURE_AD_ACCOUNT) == [
+        Id("upn", "support@corp.example", generic=True)
+    ]
+
+
+def test_the_catalogue_describes_the_seven_types():
+    assert set(CATALOG) == {
+        "hostname",
+        "fqdn",
+        "username",
+        "email",
+        "sid",
+        "upn",
+        "serial",
+    }
     assert set(CATALOG) == set(get_args(IdentifierName))
     assert {name for name, kind in CATALOG.items() if kind.strong} == {
         "fqdn",
         "email",
         "sid",
+        "upn",
         "serial",
     }
     assert {name for name, kind in CATALOG.items() if not kind.creates_asset} == {
         "fqdn",
         "sid",
+        "upn",
         "serial",
     }
     assert {kind.asset_type for kind in CATALOG.values()} == {"host", "account"}
@@ -325,9 +381,22 @@ def test_every_identifier_a_function_returns_has_its_type_in_the_catalogue():
         + account_identifiers("CORP\\jdoe")
         + account_identifiers("jdoe@corp.example")
         + sid_identifiers("S-1-5-21-1-2-3-1000")
+        + upn_identifiers("jdoe@corp.local", AccountTypeId.LDAP_ACCOUNT)
         + serial_identifiers("5CG1234XYZ")
     )
     assert {identifier.type for identifier in produced} == set(CATALOG)
+
+
+def test_each_strong_identifier_is_read_from_its_own_connector_fields():
+    fields = {name: kind.ocsf_fields for name, kind in CATALOG.items() if kind.strong}
+
+    assert fields == {
+        "fqdn": ("device.hostname", "device.domain"),
+        "email": ("user.email_addr", "user.name"),
+        "sid": ("user.account.uid",),
+        "upn": ("user.account.name",),
+        "serial": ("device.hw_info.serial_number",),
+    }
 
 
 def test_the_fields_of_an_account_identifier_cover_every_user_field_group():
