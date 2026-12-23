@@ -100,7 +100,8 @@ class Account(BaseModel):
 
     For a directory account (LDAP, Windows or Azure AD), send the user principal name
     (`jdoe@corp.local`) in `name` and the SID in `uid` when the source gives them.
-    Without a UPN, `name` is the login, which also goes in the `name` of the user.
+    Without a UPN, `name` is the login, never an email: a value written like an address
+    is read as the UPN. The login also goes in the `name` of the user.
     """
 
     name: str
