@@ -387,6 +387,18 @@ def test_every_identifier_a_function_returns_has_its_type_in_the_catalogue():
     assert {identifier.type for identifier in produced} == set(CATALOG)
 
 
+def test_each_strong_identifier_is_read_from_its_own_connector_fields():
+    fields = {name: kind.ocsf_fields for name, kind in CATALOG.items() if kind.strong}
+
+    assert fields == {
+        "fqdn": ("device.hostname", "device.domain"),
+        "email": ("user.email_addr", "user.name"),
+        "sid": ("user.account.uid",),
+        "upn": ("user.account.name",),
+        "serial": ("device.hw_info.serial_number",),
+    }
+
+
 def test_the_fields_of_an_account_identifier_cover_every_user_field_group():
     assert CATALOG["sid"].ecs_fields == tuple(
         f"{group}.id" for group in USER_FIELD_GROUPS
