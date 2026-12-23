@@ -308,7 +308,6 @@ def test_a_normalized_value_comes_back_unchanged_and_without_a_previous_form(
         AccountTypeId.LDAP_ACCOUNT,
         AccountTypeId.WINDOWS_ACCOUNT,
         AccountTypeId.AZURE_AD_ACCOUNT,
-        1,
     ],
 )
 def test_the_name_of_a_directory_account_is_its_upn(account_type_id):
@@ -322,7 +321,8 @@ def test_the_name_of_a_directory_account_is_its_upn(account_type_id):
     [
         None,
         "LDAP Account",
-        [1],
+        True,
+        UserTypeId.USER,
         AccountTypeId.UNKNOWN,
         AccountTypeId.AWS_ACCOUNT,
         AccountTypeId.GOOGLE_WORKSPACE,
@@ -334,7 +334,8 @@ def test_the_name_of_an_account_outside_a_directory_is_no_upn(account_type_id):
 
 
 @pytest.mark.parametrize(
-    "value", [None, "", "Unknown", "jdoe", "CORP\\jdoe", "pc1$@corp.local", 42]
+    "value",
+    [None, "", "Unknown", "jdoe", "jdoe@corp", "CORP\\jdoe", "pc1$@corp.local", 42],
 )
 def test_a_directory_account_named_by_no_upn_has_none(value):
     assert upn_identifiers(value, AccountTypeId.LDAP_ACCOUNT) == []

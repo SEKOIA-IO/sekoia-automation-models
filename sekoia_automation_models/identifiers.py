@@ -654,7 +654,9 @@ def sid_identifiers(value: object) -> list[Identifier]:
     return [Identifier("sid", sid.lower())] if sid else []
 
 
-def upn_identifiers(value: object, account_type_id: object) -> list[Identifier]:
+def upn_identifiers(
+    value: object, account_type_id: AccountTypeId | None
+) -> list[Identifier]:
     """
     Return the user principal name (UPN) of a directory account, from the name and the
     type of its OCSF account.
@@ -662,8 +664,13 @@ def upn_identifiers(value: object, account_type_id: object) -> list[Identifier]:
     A UPN is written like an email (`jdoe@corp.local`) but may be no mailbox, so it has
     its own type. Returns an empty list for an account outside a directory
     (`UPN_ACCOUNT_TYPES`), and for a name `email_identifiers` refuses, such as a login.
+    A suffix without a dot (`jdoe@corp`) is refused too: two directories can share it,
+    and a missed match is better than a wrong one.
     """
-    if account_type_id not in UPN_ACCOUNT_TYPES:
+    if (
+        not isinstance(account_type_id, AccountTypeId)
+        or account_type_id not in UPN_ACCOUNT_TYPES
+    ):
         return []
     return [
         Identifier("upn", address.value, generic=address.generic)
