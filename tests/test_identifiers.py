@@ -358,8 +358,9 @@ def test_the_upn_of_a_shared_mailbox_is_generic():
             "0f4b1f2e-1a2b-4c3d-8e5f-000000000001",
         ),
         ("1234567890123456789", "1234567890123456789"),
+        ("18446744073709551615", "18446744073709551615"),
     ],
-    ids=["aws", "azure", "gcp"],
+    ids=["aws", "azure", "gcp", "last gcp"],
 )
 def test_a_cloud_instance_id_is_told_by_its_form(value, expected):
     assert cloud_instance_identifiers(value) == [Id("cloud_instance_id", expected)]
@@ -376,6 +377,8 @@ def test_a_cloud_instance_id_is_told_by_its_form(value, expected):
         "00000000-0000-0000-0000-000000000000",
         "12345",
         "1111111111111111",
+        "18446744073709551616",
+        "1" + "\u0661" * 18,
         "srv-01",
         "arn:aws:ec2:eu-west-3:123456789012:instance/i-0123456789abcdef0",
         1234567890123456789,

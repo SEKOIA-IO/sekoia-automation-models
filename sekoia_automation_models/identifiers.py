@@ -231,8 +231,10 @@ _EPHEMERAL_ACCOUNT = re.compile(
 _CLOUD_INSTANCE_ID = re.compile(
     r"i-[0-9a-f]{17}"
     r"|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    r"|[1-9]\d{14,19}"
+    r"|[1-9][0-9]{14,19}"
 )
+# GCP numbers its instances on 64 bits
+_MAX_GCP_INSTANCE_ID = 2**64 - 1
 _TIME_OR_IP = re.compile(r"\d{2}:\d{2}:\d{2}|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}")
 
 
@@ -735,5 +737,7 @@ def cloud_instance_identifiers(value: object) -> list[Identifier]:
     if not instance_id or not _CLOUD_INSTANCE_ID.fullmatch(instance_id):
         return []
     if len(set(instance_id.removeprefix("i-").replace("-", ""))) == 1:
+        return []
+    if instance_id.isdecimal() and int(instance_id) > _MAX_GCP_INSTANCE_ID:
         return []
     return [Identifier("cloud_instance_id", instance_id)]
