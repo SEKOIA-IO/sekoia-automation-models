@@ -728,10 +728,11 @@ def cloud_instance_identifiers(value: object) -> list[Identifier]:
     Return the ID of a cloud instance, in lower case: an AWS EC2 instance ID, an Azure
     VM ID or a GCP instance ID.
 
-    The form of these IDs tells the provider, and each provider gives an ID once, so
-    they are unique without the cloud account, which connectors often do not know.
-    Returns an empty list for any other form, and for an ID that repeats one character
-    (`00000000-0000-0000-0000-000000000000`).
+    The cloud account is left out, connectors often do not know it. No provider
+    documents an ID as unique across accounts and regions, but two machines of one
+    customer are very unlikely to share one. Returns an empty list for any other form,
+    for a short number, which may be something else, and for an ID that repeats one
+    character (`00000000-0000-0000-0000-000000000000`).
     """
     instance_id = _normalized(value)
     if not instance_id or not _CLOUD_INSTANCE_ID.fullmatch(instance_id):
