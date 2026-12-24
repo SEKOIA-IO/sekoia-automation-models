@@ -13,6 +13,7 @@ from sekoia_automation_models.identifiers import (
     IdentifierName,
     account_identifiers,
     account_type,
+    cloud_instance_identifiers,
     email_identifiers,
     host_identifiers,
     serial_identifiers,
@@ -286,6 +287,7 @@ def test_a_megabyte_of_input_is_refused_by_every_function(value):
         (email_identifiers, "John.Doe@Corp.Example"),
         (sid_identifiers, "S-1-5-21-1-2-3-1000"),
         (serial_identifiers, "5CG1234XYZ"),
+        (cloud_instance_identifiers, "I-0123456789ABCDEF0"),
     ],
 )
 def test_a_normalized_value_comes_back_unchanged_and_without_a_previous_form(
@@ -347,7 +349,46 @@ def test_the_upn_of_a_shared_mailbox_is_generic():
     ]
 
 
-def test_the_catalogue_describes_the_seven_types():
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (" I-0123456789ABCDEF0 ", "i-0123456789abcdef0"),
+        (
+            "0F4B1F2E-1A2B-4C3D-8E5F-000000000001",
+            "0f4b1f2e-1a2b-4c3d-8e5f-000000000001",
+        ),
+        ("1234567890123456789", "1234567890123456789"),
+        ("18446744073709551615", "18446744073709551615"),
+    ],
+    ids=["aws", "azure", "gcp", "last gcp"],
+)
+def test_a_cloud_instance_id_is_told_by_its_form(value, expected):
+    assert cloud_instance_identifiers(value) == [Id("cloud_instance_id", expected)]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        "",
+        "unknown",
+        "i-1a2b3c4d",
+        "i-00000000000000000",
+        "00000000-0000-0000-0000-000000000000",
+        "12345",
+        "1111111111111111",
+        "18446744073709551616",
+        "1" + "\u0661" * 18,
+        "srv-01",
+        "arn:aws:ec2:eu-west-3:123456789012:instance/i-0123456789abcdef0",
+        1234567890123456789,
+    ],
+)
+def test_any_other_value_is_no_cloud_instance_id(value):
+    assert cloud_instance_identifiers(value) == []
+
+
+def test_the_catalogue_describes_the_eight_types():
     assert set(CATALOG) == {
         "hostname",
         "fqdn",
@@ -356,6 +397,7 @@ def test_the_catalogue_describes_the_seven_types():
         "sid",
         "upn",
         "serial",
+        "cloud_instance_id",
     }
     assert set(CATALOG) == set(get_args(IdentifierName))
     assert {name for name, kind in CATALOG.items() if kind.strong} == {
@@ -364,12 +406,14 @@ def test_the_catalogue_describes_the_seven_types():
         "sid",
         "upn",
         "serial",
+        "cloud_instance_id",
     }
     assert {name for name, kind in CATALOG.items() if not kind.creates_asset} == {
         "fqdn",
         "sid",
         "upn",
         "serial",
+        "cloud_instance_id",
     }
     assert {kind.asset_type for kind in CATALOG.values()} == {"host", "account"}
     assert all(name == kind.name for name, kind in CATALOG.items())
@@ -383,6 +427,7 @@ def test_every_identifier_a_function_returns_has_its_type_in_the_catalogue():
         + sid_identifiers("S-1-5-21-1-2-3-1000")
         + upn_identifiers("jdoe@corp.local", AccountTypeId.LDAP_ACCOUNT)
         + serial_identifiers("5CG1234XYZ")
+        + cloud_instance_identifiers("i-0123456789abcdef0")
     )
     assert {identifier.type for identifier in produced} == set(CATALOG)
 
@@ -396,6 +441,7 @@ def test_each_strong_identifier_is_read_from_its_own_connector_fields():
         "sid": ("user.account.uid",),
         "upn": ("user.account.name",),
         "serial": ("device.hw_info.serial_number",),
+        "cloud_instance_id": ("device.instance_uid",),
     }
 
 
