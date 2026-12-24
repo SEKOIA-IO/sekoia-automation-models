@@ -226,11 +226,25 @@ _EPHEMERAL_ACCOUNT = re.compile(
     r"dwm-\d+|umfd-\d+|sshd_\d+|lenovo_tmp_.*|defaultuser\d+|s-1-\d+(-\d+)+"
     r"|urn:forms:(anonymous|external|coauthor)#.*"
 )
+# An AWS EC2 instance, an Azure virtual machine and a GCP instance. The IDs AWS gave
+# before 2016 have 8 characters and may come back
+_CLOUD_INSTANCE_ID = re.compile(
+    r"i-[0-9a-f]{17}"
+    r"|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|[1-9]\d{14,19}"
+)
 _TIME_OR_IP = re.compile(r"\d{2}:\d{2}:\d{2}|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}")
 
 
 IdentifierName = Literal[
-    "hostname", "fqdn", "username", "email", "sid", "upn", "serial"
+    "hostname",
+    "fqdn",
+    "username",
+    "email",
+    "sid",
+    "upn",
+    "serial",
+    "cloud_instance_id",
 ]
 
 
@@ -328,6 +342,14 @@ CATALOG: Mapping[str, IdentifierType] = MappingProxyType(
                 strong=True,
                 creates_asset=False,
                 ocsf_fields=("device.hw_info.serial_number",),
+                ecs_fields=(),
+            ),
+            IdentifierType(
+                name="cloud_instance_id",
+                asset_type="host",
+                strong=True,
+                creates_asset=False,
+                ocsf_fields=("device.instance_uid",),
                 ecs_fields=(),
             ),
         )
@@ -697,3 +719,21 @@ def serial_identifiers(value: object) -> list[Identifier]:
     ):
         return []
     return [Identifier("serial", serial)]
+
+
+def cloud_instance_identifiers(value: object) -> list[Identifier]:
+    """
+    Return the ID of a cloud instance, in lower case: an AWS EC2 instance ID, an Azure
+    VM ID or a GCP instance ID.
+
+    The form of these IDs tells the provider, and each provider gives an ID once, so
+    they are unique without the cloud account, which connectors often do not know.
+    Returns an empty list for any other form, and for an ID that repeats one character
+    (`00000000-0000-0000-0000-000000000000`).
+    """
+    instance_id = _normalized(value)
+    if not instance_id or not _CLOUD_INSTANCE_ID.fullmatch(instance_id):
+        return []
+    if len(set(instance_id.removeprefix("i-").replace("-", ""))) == 1:
+        return []
+    return [Identifier("cloud_instance_id", instance_id)]

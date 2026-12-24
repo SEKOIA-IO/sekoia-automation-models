@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.12.0
+
+### Added
+
+- `cloud_instance_identifiers` writes the ID of an AWS, Azure or GCP instance as a `cloud_instance_id` identifier, in lower case, and returns nothing for a value that has none of their forms. `cloud_instance_id` joins `CATALOG` as a strong host identifier, read from `device.instance_uid`, that never creates an asset on its own.
+
 ## 1.11.0
 
 ### Added
