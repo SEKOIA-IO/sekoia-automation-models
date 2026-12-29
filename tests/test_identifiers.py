@@ -13,11 +13,14 @@ from sekoia_automation_models.identifiers import (
     IdentifierName,
     account_identifiers,
     account_type,
+    cloud_instance_identifiers,
     email_identifiers,
     host_identifiers,
+    serial_identifiers,
     sid_identifiers,
+    upn_identifiers,
 )
-from sekoia_automation_models.ocsf.user import UserTypeId
+from sekoia_automation_models.ocsf.user import AccountTypeId, UserTypeId
 
 Id = Identifier
 
@@ -271,6 +274,7 @@ def test_a_megabyte_of_input_is_refused_by_every_function(value):
     assert email_identifiers(value) == []
     assert host_identifiers(value) == []
     assert account_identifiers(value) == []
+    assert serial_identifiers(value) == []
 
 
 @pytest.mark.parametrize(
@@ -282,6 +286,8 @@ def test_a_megabyte_of_input_is_refused_by_every_function(value):
         (account_identifiers, "John.Doe@Corp.Example"),
         (email_identifiers, "John.Doe@Corp.Example"),
         (sid_identifiers, "S-1-5-21-1-2-3-1000"),
+        (serial_identifiers, "5CG1234XYZ"),
+        (cloud_instance_identifiers, "I-0123456789ABCDEF0"),
     ],
 )
 def test_a_normalized_value_comes_back_unchanged_and_without_a_previous_form(
@@ -298,17 +304,116 @@ def test_a_normalized_value_comes_back_unchanged_and_without_a_previous_form(
         assert again == [identifier]
 
 
-def test_the_catalogue_describes_the_five_types():
-    assert set(CATALOG) == {"hostname", "fqdn", "username", "email", "sid"}
+@pytest.mark.parametrize(
+    "account_type_id",
+    [
+        AccountTypeId.LDAP_ACCOUNT,
+        AccountTypeId.WINDOWS_ACCOUNT,
+        AccountTypeId.AZURE_AD_ACCOUNT,
+    ],
+)
+def test_the_name_of_a_directory_account_is_its_upn(account_type_id):
+    assert upn_identifiers(" John.Doe@Corp.Local ", account_type_id) == [
+        Id("upn", "john.doe@corp.local")
+    ]
+
+
+@pytest.mark.parametrize(
+    "account_type_id",
+    [
+        None,
+        "LDAP Account",
+        True,
+        UserTypeId.USER,
+        AccountTypeId.UNKNOWN,
+        AccountTypeId.AWS_ACCOUNT,
+        AccountTypeId.GOOGLE_WORKSPACE,
+        AccountTypeId.OTHER,
+    ],
+)
+def test_the_name_of_an_account_outside_a_directory_is_no_upn(account_type_id):
+    assert upn_identifiers("john.doe@corp.example", account_type_id) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "Unknown", "jdoe", "jdoe@corp", "CORP\\jdoe", "pc1$@corp.local", 42],
+)
+def test_a_directory_account_named_by_no_upn_has_none(value):
+    assert upn_identifiers(value, AccountTypeId.LDAP_ACCOUNT) == []
+
+
+def test_the_upn_of_a_shared_mailbox_is_generic():
+    assert upn_identifiers("support@corp.example", AccountTypeId.AZURE_AD_ACCOUNT) == [
+        Id("upn", "support@corp.example", generic=True)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (" I-0123456789ABCDEF0 ", "i-0123456789abcdef0"),
+        (
+            "0F4B1F2E-1A2B-4C3D-8E5F-000000000001",
+            "0f4b1f2e-1a2b-4c3d-8e5f-000000000001",
+        ),
+        ("1234567890123456789", "1234567890123456789"),
+        ("18446744073709551615", "18446744073709551615"),
+    ],
+    ids=["aws", "azure", "gcp", "last gcp"],
+)
+def test_a_cloud_instance_id_is_told_by_its_form(value, expected):
+    assert cloud_instance_identifiers(value) == [Id("cloud_instance_id", expected)]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        "",
+        "unknown",
+        "i-1a2b3c4d",
+        "i-00000000000000000",
+        "00000000-0000-0000-0000-000000000000",
+        "12345",
+        "1111111111111111",
+        "18446744073709551616",
+        "1" + "\u0661" * 18,
+        "srv-01",
+        "arn:aws:ec2:eu-west-3:123456789012:instance/i-0123456789abcdef0",
+        1234567890123456789,
+    ],
+)
+def test_any_other_value_is_no_cloud_instance_id(value):
+    assert cloud_instance_identifiers(value) == []
+
+
+def test_the_catalogue_describes_the_eight_types():
+    assert set(CATALOG) == {
+        "hostname",
+        "fqdn",
+        "username",
+        "email",
+        "sid",
+        "upn",
+        "serial",
+        "cloud_instance_id",
+    }
     assert set(CATALOG) == set(get_args(IdentifierName))
     assert {name for name, kind in CATALOG.items() if kind.strong} == {
         "fqdn",
         "email",
         "sid",
+        "upn",
+        "serial",
+        "cloud_instance_id",
     }
     assert {name for name, kind in CATALOG.items() if not kind.creates_asset} == {
         "fqdn",
         "sid",
+        "upn",
+        "serial",
+        "cloud_instance_id",
     }
     assert {kind.asset_type for kind in CATALOG.values()} == {"host", "account"}
     assert all(name == kind.name for name, kind in CATALOG.items())
@@ -320,8 +425,24 @@ def test_every_identifier_a_function_returns_has_its_type_in_the_catalogue():
         + account_identifiers("CORP\\jdoe")
         + account_identifiers("jdoe@corp.example")
         + sid_identifiers("S-1-5-21-1-2-3-1000")
+        + upn_identifiers("jdoe@corp.local", AccountTypeId.LDAP_ACCOUNT)
+        + serial_identifiers("5CG1234XYZ")
+        + cloud_instance_identifiers("i-0123456789abcdef0")
     )
     assert {identifier.type for identifier in produced} == set(CATALOG)
+
+
+def test_each_strong_identifier_is_read_from_its_own_connector_fields():
+    fields = {name: kind.ocsf_fields for name, kind in CATALOG.items() if kind.strong}
+
+    assert fields == {
+        "fqdn": ("device.hostname", "device.domain"),
+        "email": ("user.email_addr", "user.name"),
+        "sid": ("user.account.uid",),
+        "upn": ("user.account.name",),
+        "serial": ("device.hw_info.serial_number",),
+        "cloud_instance_id": ("device.instance_uid",),
+    }
 
 
 def test_the_fields_of_an_account_identifier_cover_every_user_field_group():
@@ -722,3 +843,40 @@ def test_a_domain_account_keeps_its_domain_on_every_machine():
         assert account_identifiers("krbtgt", domain="CORP", host=host) == [
             Id("username", "corp\\krbtgt")
         ]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("5CG1234XYZ", "5cg1234xyz"),
+        ("  ABC-123  ", "abc-123"),
+        ("VMware-42 1a 2b 3c", "vmware-42 1a 2b 3c"),
+        (["C02XK1JHJG5J"], "c02xk1jhjg5j"),
+    ],
+)
+def test_a_serial_number_is_kept_in_lower_case(value, expected):
+    assert serial_identifiers(value) == [Id("serial", expected)]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "   ",
+        "0",
+        "N/A",
+        "unknown",
+        "To Be Filled By O.E.M.",
+        "Default string",
+        "System Serial Number",
+        "Not Specified",
+        "0123456789",
+        "00000000",
+        "XXXXXXXX",
+        "abc",
+        ["a1b2c3", "d4e5f6"],
+        12345678,
+    ],
+)
+def test_a_value_that_names_no_machine_is_no_serial_number(value):
+    assert serial_identifiers(value) == []

@@ -97,6 +97,10 @@ class Account(BaseModel):
     """
     Account model represents a user account.
     https://schema.ocsf.io/1.5.0/objects/account
+
+    For a directory account (LDAP, Windows or Azure AD), send the user principal name
+    (`jdoe@corp.local`) in `name` and the SID in `uid` when the source gives them. A
+    `name` written like an address is read as the UPN: never send an email there.
     """
 
     name: str

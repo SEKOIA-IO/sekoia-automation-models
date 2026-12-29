@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal
 
-from sekoia_automation_models.ocsf.user import UserTypeId
+from sekoia_automation_models.ocsf.user import AccountTypeId, UserTypeId
 from sekoia_automation_models.sid import normalize_sid
 
 PLACEHOLDERS = frozenset(
@@ -40,6 +40,27 @@ PLACEHOLDERS = frozenset(
         "-",
     }
 )
+
+# Values firmware writes in place of a serial number it does not know, in lower case
+PLACEHOLDER_SERIAL_NUMBERS = frozenset(
+    {
+        "0123456789",
+        "123456789",
+        "chassis serial number",
+        "default string",
+        "invalid",
+        "none",
+        "not applicable",
+        "not specified",
+        "o.e.m.",
+        "oem",
+        "serial number",
+        "system serial number",
+        "to be filled by o.e.m.",
+        "to be filled by oem",
+    }
+)
+_MIN_SERIAL_LENGTH = 4
 
 LOOPBACK_HOSTNAMES = frozenset(
     {
@@ -175,6 +196,14 @@ USER_FIELD_GROUPS = (
     "user.target",
 )
 
+# The accounts whose OCSF name is their UPN: OCSF has no field for it, and the name of
+# any other account is a login or an email
+UPN_ACCOUNT_TYPES = (
+    AccountTypeId.LDAP_ACCOUNT,
+    AccountTypeId.WINDOWS_ACCOUNT,
+    AccountTypeId.AZURE_AD_ACCOUNT,
+)
+
 _MAX_RAW_LENGTH = 2048
 _MAX_NAME_BYTES = 255
 _MAX_FQDN_LENGTH = 253
@@ -197,10 +226,28 @@ _EPHEMERAL_ACCOUNT = re.compile(
     r"dwm-\d+|umfd-\d+|sshd_\d+|lenovo_tmp_.*|defaultuser\d+|s-1-\d+(-\d+)+"
     r"|urn:forms:(anonymous|external|coauthor)#.*"
 )
+# An AWS EC2 instance, an Azure virtual machine and a GCP instance. The IDs AWS gave
+# before 2016 have 8 characters and may come back
+_CLOUD_INSTANCE_ID = re.compile(
+    r"i-[0-9a-f]{17}"
+    r"|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|[1-9][0-9]{14,19}"
+)
+# GCP numbers its instances on 64 bits
+_MAX_GCP_INSTANCE_ID = 2**64 - 1
 _TIME_OR_IP = re.compile(r"\d{2}:\d{2}:\d{2}|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}")
 
 
-IdentifierName = Literal["hostname", "fqdn", "username", "email", "sid"]
+IdentifierName = Literal[
+    "hostname",
+    "fqdn",
+    "username",
+    "email",
+    "sid",
+    "upn",
+    "serial",
+    "cloud_instance_id",
+]
 
 
 @dataclass(frozen=True)
@@ -282,6 +329,30 @@ CATALOG: Mapping[str, IdentifierType] = MappingProxyType(
                 creates_asset=False,
                 ocsf_fields=("user.account.uid",),
                 ecs_fields=_user_fields("id"),
+            ),
+            IdentifierType(
+                name="upn",
+                asset_type="account",
+                strong=True,
+                creates_asset=False,
+                ocsf_fields=("user.account.name",),
+                ecs_fields=(),
+            ),
+            IdentifierType(
+                name="serial",
+                asset_type="host",
+                strong=True,
+                creates_asset=False,
+                ocsf_fields=("device.hw_info.serial_number",),
+                ecs_fields=(),
+            ),
+            IdentifierType(
+                name="cloud_instance_id",
+                asset_type="host",
+                strong=True,
+                creates_asset=False,
+                ocsf_fields=("device.instance_uid",),
+                ecs_fields=(),
             ),
         )
     }
@@ -605,3 +676,69 @@ def sid_identifiers(value: object) -> list[Identifier]:
     """
     sid = normalize_sid(_normalized(value))
     return [Identifier("sid", sid.lower())] if sid else []
+
+
+def upn_identifiers(
+    value: object, account_type_id: AccountTypeId | None
+) -> list[Identifier]:
+    """
+    Return the user principal name (UPN) of a directory account, from the name and the
+    type of its OCSF account.
+
+    A UPN is written like an email (`jdoe@corp.local`) but may be no mailbox, so it has
+    its own type. Returns an empty list for an account outside a directory
+    (`UPN_ACCOUNT_TYPES`), and for a name `email_identifiers` refuses, such as a login.
+    A suffix without a dot (`jdoe@corp`) is refused too: two directories can share it,
+    and a missed match is better than a wrong one.
+    """
+    if (
+        not isinstance(account_type_id, AccountTypeId)
+        or account_type_id not in UPN_ACCOUNT_TYPES
+    ):
+        return []
+    return [
+        Identifier("upn", address.value, generic=address.generic)
+        for address in email_identifiers(value)
+    ]
+
+
+def serial_identifiers(value: object) -> list[Identifier]:
+    """
+    Return the serial number of a machine, in lower case.
+
+    Returns an empty list for a value firmware writes when it does not know the
+    serial number (`To Be Filled By O.E.M.`, `Default string`, `0`...), a value
+    shorter than four characters, and a value that repeats one character
+    (`00000000`, `XXXXXXXX`).
+    """
+    serial = _normalized(value)
+    if (
+        not serial
+        or serial in PLACEHOLDERS
+        or serial in PLACEHOLDER_SERIAL_NUMBERS
+        or len(serial) < _MIN_SERIAL_LENGTH
+        or len(set(serial)) == 1
+    ):
+        return []
+    return [Identifier("serial", serial)]
+
+
+def cloud_instance_identifiers(value: object) -> list[Identifier]:
+    """
+    Return the ID of a cloud instance, in lower case: an AWS EC2 instance ID, an Azure
+    VM ID or a GCP instance ID.
+
+    The cloud account is left out, connectors often do not know it. No provider
+    documents an ID as unique across accounts and regions, but two machines of one
+    customer are very unlikely to share one. Returns an empty list for any other form,
+    for a short number, which may be something else, and for an ID that repeats one
+    character (`00000000-0000-0000-0000-000000000000`).
+    """
+    instance_id = _normalized(value)
+    if not instance_id or not _CLOUD_INSTANCE_ID.fullmatch(instance_id):
+        return []
+    if len(set(instance_id.removeprefix("i-").replace("-", ""))) == 1:
+        return []
+    if instance_id.isdecimal() and int(instance_id) > _MAX_GCP_INSTANCE_ID:
+        return []
+    return [Identifier("cloud_instance_id", instance_id)]

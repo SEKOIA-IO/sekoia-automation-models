@@ -27,7 +27,13 @@ an IP address, a machine account, a shared account without its domain or machine
 SID).
 
 ```python
-from sekoia_automation_models.identifiers import account_identifiers, host_identifiers, sid_identifiers
+from sekoia_automation_models.identifiers import (
+    account_identifiers,
+    host_identifiers,
+    sid_identifiers,
+    upn_identifiers,
+)
+from sekoia_automation_models.ocsf.user import AccountTypeId
 
 host_identifiers("SRV-01.corp.local")
 # [Identifier("fqdn", "srv-01.corp.local"), Identifier("hostname", "srv-01"),
@@ -47,6 +53,9 @@ account_identifiers("support@corp.example")
 
 sid_identifiers("S-1-5-21-1500703765-3354019915-535386580-1662")
 # [Identifier("sid", "s-1-5-21-1500703765-3354019915-535386580-1662")]
+
+upn_identifiers("JDoe@corp.local", AccountTypeId.LDAP_ACCOUNT)
+# [Identifier("upn", "jdoe@corp.local")]
 ```
 
 An identifier marked `legacy` is the form the value had before these rules: look it up after the

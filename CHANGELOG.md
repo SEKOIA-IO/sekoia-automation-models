@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.12.0
+
+### Added
+
+- `cloud_instance_identifiers` writes the ID of an AWS, Azure or GCP instance as a `cloud_instance_id` identifier, in lower case, and returns nothing for a value that has none of their forms. `cloud_instance_id` joins `CATALOG` as a strong host identifier, read from `device.instance_uid`, that never creates an asset on its own.
+
+## 1.11.0
+
+### Added
+
+- `upn_identifiers` writes the user principal name (UPN) of a directory account as a `upn` identifier, in lower case, and returns nothing for an account outside a directory or for a name that is a plain login. `upn` joins `CATALOG` as a strong account identifier, read from `user.account.name`, that never creates an asset on its own. The documentation of `Account` tells connectors to send the UPN there.
+
+## 1.10.0
+
+### Added
+
+- `serial_identifiers` writes the serial number of a machine as a `serial` identifier, in lower case, and returns nothing for a placeholder firmware writes (`To Be Filled By O.E.M.`, `Default string`, `0`...), a value shorter than four characters or one that repeats a single character. `serial` joins `CATALOG` as a strong host identifier, read from `device.hw_info.serial_number`, that never creates an asset on its own.
+- `Cloud`, the OCSF cloud object (provider, account, region, zone, project), and an optional `cloud` on `DeviceOCSFModel` and `VulnerabilityOCSFModel`, so connectors can send the cloud account a cloud instance ID belongs to.
+
 ## 1.9.0
 
 ### Added

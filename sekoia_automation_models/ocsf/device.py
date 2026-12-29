@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from sekoia_automation_models.ocsf.base import OCSFBaseModel
+from sekoia_automation_models.ocsf.cloud import Cloud
 from sekoia_automation_models.ocsf.group import Group
 from sekoia_automation_models.ocsf.organization import Organization
 from sekoia_automation_models.ocsf.risk_level import (
@@ -225,4 +226,5 @@ class DeviceOCSFModel(OCSFBaseModel):
     """
 
     device: Device
+    cloud: Cloud | None = None
     enrichments: list[DeviceEnrichmentObject] | None = None
